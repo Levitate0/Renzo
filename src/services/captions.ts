@@ -95,14 +95,24 @@ function langOf(name: string): string {
 // release, already perfectly synced. Bitmap subs (PGS/VobSub) are skipped (can't
 // become WebVTT). Writes VTT sidecars next to the video and returns their info.
 // ---------------------------------------------------------------------------
+// A hung ffmpeg/ffprobe (a damaged file, a stalled mount) used to wait for
+// ever and hold the download queue with it (review finding 39), as previews.ts
+// already guards against.
+const RUN_TIMEOUT_MS = 5 * 60 * 1000;
+
 function run(cmd: string, args: string[], maxBytes = 16 * 1024 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"] });
+    const timer = setTimeout(() => p.kill("SIGKILL"), RUN_TIMEOUT_MS);
     const chunks: Buffer[] = [];
     let size = 0;
     p.stdout.on("data", (c: Buffer) => { size += c.length; if (size <= maxBytes) chunks.push(c); });
-    p.on("error", reject);
-    p.on("close", (code) => (code === 0 ? resolve(Buffer.concat(chunks).toString("utf8")) : reject(new Error(`${cmd} exited ${code}`))));
+    p.on("error", (e) => { clearTimeout(timer); reject(e); });
+    p.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(Buffer.concat(chunks).toString("utf8"));
+      else reject(new Error(signal === "SIGKILL" ? `${cmd} timed out` : `${cmd} exited ${code}`));
+    });
   });
 }
 

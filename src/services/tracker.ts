@@ -127,6 +127,15 @@ const LIST_FIELDS = `
  * download jobs hold references to the live Title objects, so replacing them
  * would let a job's later save silently revert this update.
  */
+/** Puts an imported title in the importing user's library. "Import from
+ *  trackers" used to report a count and add nothing (review finding 41).
+ *  Saved by the caller's next db.save (mergeTitle saves each title). */
+function intoLibrary(user: UserRecord | undefined, id: number): void {
+  if (!user) return;
+  user.library ??= [];
+  if (!user.library.includes(id)) user.library.push(id);
+}
+
 async function mergeTitle(
   media: anilist.AniListMedia,
   opts: { watching?: boolean } = {},
@@ -185,6 +194,7 @@ export async function importAniList(user?: UserRecord): Promise<{ imported: numb
     for (const entry of list.entries) {
       const watching = entry.status === "CURRENT" || entry.status === "REPEATING";
       const id = await mergeTitle(entry.media, { watching });
+      intoLibrary(user, id);
       if (watching) watchingIds.push(id);
       if (entry.status === "PLANNING" && user) watchlist.add(id);
       imported++;
@@ -249,13 +259,14 @@ export async function importMal(user?: UserRecord): Promise<{ imported: number }
       try {
         const [match] = await anilist.searchAnime(item.node.title);
         if (!match) continue;
-        await mergeTitle(match, { watching: true });
+        intoLibrary(user, await mergeTitle(match, { watching: true }));
         imported++;
       } catch (e) {
         log.warn("mal import item", item.node.title, String(e));
       }
     }
   });
+  if (user) await db.save(); // the library additions after the last title's own save
   log.info(`imported ${imported} titles from MAL${user ? ` for ${user.username}` : ""}`);
   return { imported };
 }

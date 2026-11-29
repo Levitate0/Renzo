@@ -129,8 +129,13 @@ function safeFolderName(raw: unknown): string | null {
 
 // Move a title between folders: relocate its files on disk and rewrite the
 // stored per-user file paths (first path segment = the folder directory).
-async function moveTitleToFolder(user: UserRecord, t: Title, from: string, to: string): Promise<void> {
-  if (from !== to) await library.moveTitleDir(user.id, from, to, t).catch(() => {});
+// False when its files couldn't be moved: then nothing changes. The paths used
+// to be rewritten anyway, pointing every episode at a folder the files were
+// never moved to (review finding 42).
+async function moveTitleToFolder(user: UserRecord, t: Title, from: string, to: string): Promise<boolean> {
+  if (from !== to && await library.exists(library.titleDir(user.id, from, t))) {
+    if (!(await library.moveTitleDir(user.id, from, to, t))) return false;
+  }
   const fromSeg = library.sanitize(from) || "Library";
   const toSeg = library.sanitize(to) || "Library";
   for (const [k, ep] of Object.entries(user.eps ?? {})) {
@@ -141,6 +146,7 @@ async function moveTitleToFolder(user: UserRecord, t: Title, from: string, to: s
   user.titleFolder ??= {};
   user.titleFolder[String(t.id)] = to;
   invalidateStream(user.id, t.id); // cached /files URLs point at the old folder
+  return true;
 }
 
 /** Add a title to the user's personal library (idempotent, no save). Returns
@@ -586,10 +592,17 @@ api.delete("/folders/:name", wrap(async (req, res) => {
   if (folders[0] === name) return res.status(400).json({ error: "cannot delete the default folder" });
   const target = folders[0]; // reassign contents to the default folder
   user.titleFolder ??= {};
+  let stuck = 0;
   for (const [tid, f] of Object.entries(user.titleFolder)) {
     if (f !== name) continue;
     const t = db.getTitle(Number(tid));
-    if (t) await moveTitleToFolder(user, t, name, target);
+    if (t && !(await moveTitleToFolder(user, t, name, target))) stuck++;
+  }
+  // Kept while a title's files are still in it: deleting the folder would
+  // strand them.
+  if (stuck) {
+    await db.save();
+    return res.status(500).json({ error: `couldn't move ${stuck} title(s) out of this folder; it was kept` });
   }
   user.folders = folders.filter((f) => f !== name);
   await db.save();
@@ -614,7 +627,10 @@ api.post("/titles/:id/folder", wrap(async (req, res) => {
     const st = await getOrCreateTitle(sid);
     const from = folderOf(user, st.id);
     addToLibrary(user, st.id);
-    if (from !== canonical) await moveTitleToFolder(user, st, from, canonical);
+    if (from !== canonical && !(await moveTitleToFolder(user, st, from, canonical))) {
+      await db.save();
+      return res.status(500).json({ error: "couldn't move this title's files; it stays in its folder" });
+    }
   }
   await db.save();
   res.json({ id: t.id, folder: canonical });
@@ -683,8 +699,21 @@ api.delete("/library/:id", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// When each title was last refreshed from AniList by opening it. In memory: a
+// restart refreshes once more, which is harmless.
+const titleRefreshedAt = new Map<number, number>();
+const TITLE_REFRESH_MS = 6 * 3600_000;
+
 api.get("/titles/:id", wrap(async (req, res) => {
-  const t = await getOrCreateTitle(Number(req.params.id));
+  let t = await getOrCreateTitle(Number(req.params.id));
+  // A show still airing was fixed at what AniList said when it was first
+  // opened: one opened in week 3 still said 3 episodes in week 8, and the
+  // later ones couldn't be played unless something else refreshed it (review
+  // finding 37). Refreshed on open, at most every 6 hours.
+  if (t.airingStatus !== "FINISHED" && Date.now() - (titleRefreshedAt.get(t.id) ?? 0) > TITLE_REFRESH_MS) {
+    titleRefreshedAt.set(t.id, Date.now());
+    t = await refreshTitle(t).catch(() => t);
+  }
   // Started now, so a first fetch overlaps detailExtra's instead of following it.
   const airDatesP = airDatesFor(t).catch(() => ({} as Record<string, string>));
   const extra = await anilist.detailExtra(t.id).catch(() => ({ episodes: [], seasons: [], seasonNum: 1, seasonPart: null, seasonKind: "season" as const, seasonFormat: null, nextUp: null, duration: null }));

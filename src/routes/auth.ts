@@ -710,14 +710,23 @@ accountRoutes.post("/oauth/:provider/poll", wrap(async (req: AuthedRequest, res)
 
 accountRoutes.post("/trackers", wrap(async (req: AuthedRequest, res) => {
   const user = req.user!;
+  // A pasted token replaces the whole connection: the old refresh token and
+  // expiry belonged to the previous account, and the next refresh used them,
+  // so writes went back to that account (review finding 45).
   if ("anilistToken" in (req.body ?? {})) {
     user.anilistToken = String(req.body.anilistToken ?? "").trim() || undefined;
+    user.anilistRefresh = undefined;
+    user.anilistExpiresAt = undefined;
   }
   if ("malToken" in (req.body ?? {})) {
     user.malToken = String(req.body.malToken ?? "").trim() || undefined;
+    user.malRefresh = undefined;
+    user.malExpiresAt = undefined;
   }
   if ("kitsuToken" in (req.body ?? {})) {
     user.kitsuToken = String(req.body.kitsuToken ?? "").trim() || undefined;
+    user.kitsuRefresh = undefined;
+    user.kitsuExpiresAt = undefined;
   }
   await db.save();
   res.json(publicUser(user));

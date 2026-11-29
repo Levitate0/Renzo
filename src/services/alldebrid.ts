@@ -75,7 +75,10 @@ function toInfo(m: AdStatus, files: AdFile[]): RdTorrentInfo {
     filename: m.filename ?? "",
     hash: "",
     bytes: m.size ?? 0,
-    status: ready ? "downloaded" : (m.status ?? "downloading"),
+    // statusCode 5 and up is a failure (upload failed, too big, removed from
+    // the hoster…): "error", so the wait below stops at once rather than
+    // polling out its whole timeout (review finding 38).
+    status: ready ? "downloaded" : (m.statusCode ?? 0) >= 5 ? "error" : (m.status ?? "downloading"),
     progress: ready ? 100 : 0,
     files: files.map((f, i) => ({ id: i, path: f.name, bytes: f.size, selected: 1 })),
     links: files.map((f) => f.link),
@@ -114,7 +117,7 @@ export async function addAndPrepare(
   const start = Date.now();
   const limit = opts.timeoutMs ?? 90_000;
   let info = await getInfo(key, id);
-  while (info.status !== "downloaded" && Date.now() - start < limit) {
+  while (info.status !== "downloaded" && info.status !== "error" && Date.now() - start < limit) {
     await new Promise((r) => setTimeout(r, 2000));
     info = await getInfo(key, id);
   }

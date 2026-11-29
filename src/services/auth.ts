@@ -808,7 +808,11 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   // Only ever ADDS a Set-Cookie; a route that sets its own (login, logout,
   // pairing) has already written one by the time it responds and is not
   // reached through here with a token to maintain.
-  const refreshed = maintainSession(token, req.secure);
+  // Not on media requests: an external player (VLC, mpv) fetching a stream
+  // with the cookie triggered the rotation and threw the new cookie away,
+  // signing the browser out (review finding 43). The next page request
+  // maintains the session.
+  const refreshed = isMediaRequest(req) ? null : maintainSession(token, req.secure);
   if (refreshed) res.append("Set-Cookie", refreshed);
   req.user = user;
   next();

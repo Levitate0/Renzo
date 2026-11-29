@@ -505,14 +505,19 @@ async function resolveDebridLinkInner(
   let lastErr: unknown;
   // Try more candidates so DMCA'd (RD 451 infringing_file) or uncached releases
   // are skipped for the next available one.
+  // The whole job gets twice one candidate's wait: ten uncached candidates at
+  // 8 minutes each held the download queue for 80 (review finding 38).
+  const until = Date.now() + 2 * timeoutMs;
   for (const cand of list.slice(0, 10)) {
+    const left = until - Date.now();
+    if (left < 5_000) { lastErr = lastErr ?? new Error("ran out of time trying releases"); break; }
     try {
       const info = await api.addAndPrepare(token, cand.magnet, {
         episode: t.type === "movie" ? undefined : ep.number,
         // Download jobs select every still-wanted episode a batch contains, so
         // one debrid torrent serves the whole season grab (sibling sharing below).
         episodes: t.type === "movie" ? undefined : wantedEpisodes,
-        timeoutMs,
+        timeoutMs: Math.min(timeoutMs, left),
       });
       if (info.status !== "downloaded") {
         await api.deleteTorrent(token, info.id);
