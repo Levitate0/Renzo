@@ -957,7 +957,9 @@ api.post("/titles/:id/watched/:ep", wrap(async (req: AuthedRequest, res) => {
   // the title read as finished for ever) and scrobbled to the user's trackers.
   if (!episodeInRange(t, ep)) return res.status(400).json({ error: "invalid episode number" });
   setWatched(req.user!, id, ep);   // powers "up next"
-  clearResume(req.user!, id, ep);  // or a finished episode reopens at the credits
+  // Every episode up to this one, as /progress does: clearing only this one
+  // left an older point on episode 3 that lastResume then offered (CR-4).
+  for (let n = 1; n <= ep; n++) clearResume(req.user!, id, n); // or a finished episode reopens at the credits
   logHistory(req.user!, id, ep);
   await db.save();
   // The high-water mark, not this episode: rewatching episode 2 of a show

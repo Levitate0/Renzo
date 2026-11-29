@@ -665,11 +665,20 @@ accountRoutes.post("/add-defaults", wrap(async (req: AuthedRequest, res) => {
 // token below or centrally on the auth-site dashboard.
 const OAUTH_PROVIDERS: Record<string, authsiteSvc.Provider> = { anilist: "anilist", mal: "myanimelist" };
 
+// Which user started each pending OAuth state. Any caller used to be able to
+// poll any state and keep the tokens (review finding 12). In memory: a restart
+// just means connecting again.
+const oauthStates = new Map<string, { userId: string; at: number }>();
+const OAUTH_STATE_TTL_MS = 30 * 60 * 1000;
+
 accountRoutes.post("/oauth/:provider/start", wrap(async (req: AuthedRequest, res) => {
   const p = OAUTH_PROVIDERS[String(req.params.provider)];
   if (!p) return res.status(400).json({ error: "unknown provider" });
   try {
-    const r = await authsiteSvc.oauthStart(p);
+    const r = await authsiteSvc.oauthStart(p, req.user!.id);
+    const now = Date.now();
+    for (const [k, v] of oauthStates) if (now - v.at > OAUTH_STATE_TTL_MS) oauthStates.delete(k);
+    oauthStates.set(r.state, { userId: req.user!.id, at: now });
     res.json(r); // { authUrl, state }
   } catch (e) {
     res.status(502).json({ error: String(e instanceof Error ? e.message : e) });
@@ -682,8 +691,10 @@ accountRoutes.post("/oauth/:provider/poll", wrap(async (req: AuthedRequest, res)
   if (!p) return res.status(400).json({ error: "unknown provider" });
   const state = String((req.body as { state?: string })?.state ?? "");
   if (!state) return res.status(400).json({ error: "state required" });
+  if (oauthStates.get(state)?.userId !== user.id) return res.status(403).json({ error: "this sign-in was not started by you; start it again" });
   const t = await authsiteSvc.oauthPoll(p, state);
   if (!t) return res.json({ pending: true });
+  oauthStates.delete(state);
   if (p === "anilist") {
     user.anilistToken = t.accessToken;
     user.anilistRefresh = t.refreshToken ?? undefined;

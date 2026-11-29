@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { db } from "../db.js";
 import { logger } from "../logger.js";
@@ -112,11 +113,14 @@ function oauthBase(provider: Provider): string {
 }
 
 /** Step 1: mint an authorization URL + state for the user to open. */
-export async function oauthStart(provider: Provider): Promise<{ authUrl: string; state: string }> {
+export async function oauthStart(provider: Provider, userId: string): Promise<{ authUrl: string; state: string }> {
   const key = instanceKey();
+  // An opaque per-user tag (a hash, not the id), so the broker never hands
+  // two of this install's users the same pending session (finding 12).
+  const requester = createHash("sha256").update(`${key}:${userId}`).digest("hex").slice(0, 32);
   const r = await fetch(`${oauthBase(provider)}/url`, {
     method: "POST",
-    headers: { "X-Instance-Key": key, "content-type": "application/json" },
+    headers: { "X-Instance-Key": key, "X-Instance-User": requester, "content-type": "application/json" },
     signal: AbortSignal.timeout(10_000),
   });
   if (!r.ok) {
