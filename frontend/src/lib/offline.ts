@@ -521,10 +521,10 @@ export async function flushWatched(): Promise<void> {
   if (!ids.length) return;
   for (const id of ids) {
     try {
-      await apiFetch(`/titles/${id}/progress`, {
-        method: "POST",
-        body: JSON.stringify({ ep: q[id] }),
-      });
+      // /watched only ever advances progress. /progress SETS it, so a device
+      // coming back online with episode 3 undid another device's episode 8
+      // (review finding 14).
+      await apiFetch(`/titles/${id}/watched/${q[id]}`, { method: "POST" });
       delete q[id];
     } catch { /* server unreachable — keep for the next reconnect */ }
   }

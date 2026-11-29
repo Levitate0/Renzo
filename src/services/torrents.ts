@@ -81,10 +81,13 @@ export function parseReleaseGroup(name: string): string | undefined {
 export function parseEpisode(name: string): number | undefined {
   // Avoid matching resolution/year. Look for "S01E05", " - 05 ", "E05", "[05]".
   const patterns = [
-    /\bs\d{1,2}e(\d{1,3})\b/i,                                              // S01E05
-    /(?:^|[\s_.\-])(?:e|ep|episode)[\s._]?(\d{1,3})(?:[\s_.\-v]|$)/i,
-    /[-–][\s]?(\d{1,3})(?:[\s]?(?:v\d)?)?[\s]?(?:\[|\(|$|end)/i,
-    /[\s._](\d{1,3})[\s._](?:\[|\()/,
+    // Four digits: long-runners pass 999 ("One Piece - 1122"), which parsed as
+    // no episode and so slipped through the wrong-episode filter (review
+    // finding 10). Years stay out through the < 2000 check below.
+    /\bs\d{1,2}e(\d{1,4})\b/i,                                              // S01E05
+    /(?:^|[\s_.\-])(?:e|ep|episode)[\s._]?(\d{1,4})(?:[\s_.\-v]|$)/i,
+    /[-–][\s]?(\d{1,4})(?:[\s]?(?:v\d)?)?[\s]?(?:\[|\(|$|end)/i,
+    /[\s._](\d{1,4})[\s._](?:\[|\()/,
   ];
   for (const re of patterns) {
     const m = name.match(re);
@@ -259,7 +262,11 @@ export function rank(results: TorrentResult[], opts: RankOpts = {}): TorrentResu
     // wrong one won: Nia Liston E2 was saved from "- 01", and E3 (unaired)
     // resolved to "- 02". No release beats the wrong episode — the job
     // fails and autodl tries again later. Batches and unnumbered names stay.
-    .filter((r) => opts.wantBatch || opts.episode === undefined || r.isBatch || r.episode === undefined || r.episode === opts.episode)
+    // An unnumbered single release can't be told apart from the wrong episode
+    // (finding 10), so it is kept only for episode 1: a movie or a one-off
+    // OVA names no number.
+    .filter((r) => opts.wantBatch || opts.episode === undefined || r.isBatch || r.episode === opts.episode
+      || (r.episode === undefined && opts.episode === 1))
     .map((r) => {
       let score = 0;
       // Chosen release group wins decisively (user picked it for all episodes).

@@ -960,7 +960,10 @@ api.post("/titles/:id/watched/:ep", wrap(async (req: AuthedRequest, res) => {
   clearResume(req.user!, id, ep);  // or a finished episode reopens at the credits
   logHistory(req.user!, id, ep);
   await db.save();
-  await tracker.scrobble(t, ep, req.user); // progress + "watching" on the trackers
+  // The high-water mark, not this episode: rewatching episode 2 of a show
+  // watched to 8 used to set the trackers back to 2 (review finding 40), and
+  // an offline device's late flush did the same (finding 14).
+  await tracker.scrobble(t, watchedEp(req.user!, id), req.user); // progress + "watching" on the trackers
   await syncWatchStatus(t, req.user!);     // …escalate to "completed" once fully watched
   res.json({ ok: true, upNext: upNextFor(req.user!, t) });
 }));

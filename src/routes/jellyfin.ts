@@ -1,6 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import { logger } from "../logger.js";
 import { db } from "../db.js";
 import * as anilist from "../services/anilist.js";
@@ -148,6 +149,9 @@ jellyfinPluginRoutes.get("/api/episodes", async (req, res) => {
 // and nosniff is set globally, so no file under a library root renders here.
 async function sendRanged(req: Request, res: Response, abs: string): Promise<void> {
   const info = await stat(abs);
+  // A directory (a path of ".") made createReadStream fail with nobody
+  // listening, which ended the process (finding 95).
+  if (!info.isFile()) throw new Error("not a file");
   res.setHeader("Accept-Ranges", "bytes");
   res.setHeader("Content-Type", "video/mp4");
   res.setHeader("Cache-Control", "private, no-store");
@@ -169,11 +173,21 @@ async function sendRanged(req: Request, res: Response, abs: string): Promise<voi
     res.statusCode = 206;
     res.setHeader("Content-Range", `bytes ${start}-${end}/${info.size}`);
     res.setHeader("Content-Length", String(end - start + 1));
-    createReadStream(abs, { start, end }).pipe(res);
+    pipeStream(createReadStream(abs, { start, end }), res);
   } else {
     res.setHeader("Content-Length", String(info.size));
-    createReadStream(abs).pipe(res);
+    pipeStream(createReadStream(abs), res);
   }
+}
+
+/** pipe() with the errors handled: a read error or an aborted request closes
+ *  the file instead of leaking it or ending the process (findings 44, 95). */
+function pipeStream(from: NodeJS.ReadableStream, res: Response): void {
+  pipeline(from, res).catch((e) => {
+    if ((e as NodeJS.ErrnoException)?.code !== "ERR_STREAM_PREMATURE_CLOSE") log.warn("stream", String(e));
+    if (!res.headersSent) res.status(500);
+    res.destroy();
+  });
 }
 
 /** The on-disk file behind a "local" resolve: this user's own copy, else the
@@ -260,7 +274,9 @@ jellyfinPluginRoutes.get("/play/:id/:ep", async (req, res) => {
 // for a redirect an older server handed out just before an upgrade.
 jellyfinPluginRoutes.get("/api/file", async (req, res) => {
   const user = (req as KeyedRequest).renzoUser!;
-  const rel = decodeURIComponent(String(req.query.p ?? "")).replace(/\\/g, "/");
+  let rel: string;
+  try { rel = decodeURIComponent(String(req.query.p ?? "")).replace(/\\/g, "/"); }
+  catch { res.status(400).end(); return; } // a malformed %-escape used to end the process
   if (!rel || rel.includes("..")) { res.status(400).end(); return; }
   try {
     await sendRanged(req, res, library.userAbs(user.id, rel));

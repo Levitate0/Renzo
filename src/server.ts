@@ -201,7 +201,11 @@ async function main() {
   //     a browse surface.
   // Either way sendFile's root option also contains any traversal attempt.
   app.use("/sharedfiles", downloadAuth, async (req, res) => {
-    const segs = req.path.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
+    let segs: string[];
+    // A malformed %-escape threw out of this async handler, and with no
+    // unhandledRejection handler Node 22 exited (review findings 9, 95).
+    try { segs = req.path.split("/").filter(Boolean).map((s) => decodeURIComponent(s)); }
+    catch { res.status(400).end(); return; }
     let ownerId: string | undefined, rel = "";
     if (segs[0] === "ep") { // user ids are UUIDs, so "ep" can't be an owner id
       const copy = await sharedCopy(Number(segs[1]), Number(segs[2]), (req as AuthedRequest).user!.id);
@@ -288,6 +292,10 @@ async function main() {
     app.get("*", (_req, res) => sendIndex(res));
   }
 
+  // A rejection nobody awaited (a `void db.save()` on a full disk, an
+  // unguarded async handler) used to end the process in Node 22. Logged now;
+  // the request that caused it just fails (review findings 9, 112).
+  process.on("unhandledRejection", (e) => log.error("unhandled rejection", e instanceof Error ? e.stack ?? e.message : String(e)));
   app.listen(config.port, () => {
     log.info(`Renzo listening on ${config.publicUrl} (port ${config.port})`);
     log.info(`library: ${config.libraryDir}  |  data: ${config.dataDir}`);
