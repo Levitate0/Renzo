@@ -188,6 +188,13 @@ export async function accountInfo(token: string): Promise<RdAccount | null> {
   }
 }
 
+/** The account, or why not: "invalid" only when Real-Debrid refused the token
+ *  (401/403), so a timeout never discards a good key. */
+export async function checkToken(token: string): Promise<{ acct: RdAccount | null; invalid: boolean }> {
+  try { return { acct: await rd<RdAccount>(token, "/user"), invalid: false }; }
+  catch (e) { return { acct: null, invalid: /-> 40[13]:/.test(String(e)) }; }
+}
+
 export async function accountOk(token: string): Promise<boolean> {
   const info = await accountInfo(token);
   return Boolean(info);

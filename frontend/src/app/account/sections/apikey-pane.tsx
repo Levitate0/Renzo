@@ -73,7 +73,8 @@ export function ApiKeyPane() {
             >
               Regenerate
             </button>{" "}
-            if it leaks (updates needed anywhere you used it).
+            if it leaks (updates needed anywhere you used it). Changing your password doesn&apos;t
+            change it; resetting a forgotten password does.
           </>
         }
       >

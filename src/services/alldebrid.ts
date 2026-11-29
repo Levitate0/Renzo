@@ -162,6 +162,14 @@ export async function accountInfo(key: string): Promise<RdAccount | null> {
   } catch (e) { log.warn("account check failed", String(e)); return null; }
 }
 
+/** As realdebrid.checkToken: "invalid" only on AllDebrid's own key errors. */
+export async function checkKey(key: string): Promise<{ acct: RdAccount | null; invalid: boolean }> {
+  const acct = await accountInfo(key);
+  if (acct) return { acct, invalid: false };
+  try { await ad(key, "/v4/user"); return { acct: null, invalid: false }; }
+  catch (e) { return { acct: null, invalid: /AUTH_(BAD_APIKEY|MISSING_APIKEY|USER_BANNED|BLOCKED)/.test(String(e)) }; }
+}
+
 export function isPremium(info: RdAccount | null): boolean {
   return !!info && (info.type === "premium" || info.premium > 0);
 }

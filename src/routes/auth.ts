@@ -395,6 +395,9 @@ authRoutes.post("/reset", wrap(async (req, res) => {
   user.resetToken = undefined;
   user.resetExpires = undefined;
   await db.removeSessionsForUser(user.id); // a reset invalidates every existing session
+  // So does the API key: a reset is account recovery, and whoever held the
+  // account may hold its key too (review finding 108). Only when there is one.
+  if (user.apiKey) await apikeys.rotateApiKey(user);
   await db.save();
   const session = await auth.createSession(user.id, deviceNameFromRequest(req));
   res.setHeader("Set-Cookie", auth.sessionCookie(session, config.sessionTtlDays * 24 * 3600, req.secure));
@@ -746,7 +749,14 @@ accountRoutes.post("/realdebrid", wrap(async (req: AuthedRequest, res) => {
   // call must never discard a key the user just entered (the "not persisting" bug).
   user.realDebridToken = token;
   await db.save();
-  const acct = await rd.accountInfo(token).catch(() => null);
+  // Refused outright = not saved: a wrong key was kept and shown as connected
+  // (review finding 111). A failed check (timeout, outage) still keeps it.
+  const { acct, invalid } = await rd.checkToken(token);
+  if (invalid) {
+    user.realDebridToken = undefined;
+    await db.save();
+    return res.status(400).json({ error: "Real-Debrid didn't accept that token" });
+  }
   res.json({ ...publicUser(user), premium: acct ? rd.isPremium(acct) : false, username_rd: acct?.username });
 }));
 
@@ -758,7 +768,12 @@ accountRoutes.post("/alldebrid", wrap(async (req: AuthedRequest, res) => {
   // Persist first (see /realdebrid) so a flaky validation call can't drop the key.
   user.allDebridKey = key;
   await db.save();
-  const acct = await ad.accountInfo(key).catch(() => null);
+  const { acct, invalid } = await ad.checkKey(key);
+  if (invalid) {
+    user.allDebridKey = undefined;
+    await db.save();
+    return res.status(400).json({ error: "AllDebrid didn't accept that key" });
+  }
   res.json({ ...publicUser(user), premium: acct ? ad.isPremium(acct) : false, username_ad: acct?.username });
 }));
 
