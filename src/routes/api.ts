@@ -934,6 +934,9 @@ api.post("/titles/:id/download/:ep", wrap(async (req, res) => {
   addToLibrary(user, id);
   await db.save();
   const job = await queue.enqueue(id, ep, user.id);
+  // "Download now" (Hub sends ?priority=1): to the front of the line. The
+  // flag was ignored, so it was the same as "Download" (review finding 67).
+  if (req.query.priority === "1" || req.query.priority === "true") queue.prioritize(job.id);
   res.json(job);
 }));
 

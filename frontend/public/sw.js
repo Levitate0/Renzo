@@ -89,12 +89,29 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Shell assets (Next chunks, RSC payloads, icons — with or without a query):
-  // stale-while-revalidate, populated organically as the app is used.
+  // Build-hashed chunks never change: cache-first. Everything else (page data,
+  // RSC payloads, icons) is network-first with the cache as the offline copy.
+  // All of it used to be cache-first, so after a deploy the old build's page
+  // data was served against the new build's chunks (review finding 54).
+  const immutable = p.startsWith("/_next/static/");
   e.respondWith((async () => {
     const c = await caches.open(SHELL);
     const hit = await c.match(p, { ignoreSearch: true });
-    const net = fetch(req).then((r) => { if (r.ok) c.put(p, r.clone()); return r; }).catch(() => hit);
-    return hit || net;
+    if (immutable && hit) return hit;
+    try {
+      const r = await fetch(req);
+      if (r.ok) { await c.put(p, r.clone()); trimShell(c); }
+      return r;
+    } catch {
+      return hit || Response.error();
+    }
   })());
 });
+
+// The shell cache only ever grew (every build adds its chunks). Oldest entries
+// beyond the cap go; offline downloads live in OFFLINE and are never touched.
+const SHELL_MAX = 400;
+async function trimShell(c) {
+  const keys = await c.keys();
+  for (const k of keys.slice(0, Math.max(0, keys.length - SHELL_MAX))) await c.delete(k);
+}

@@ -367,7 +367,11 @@ export async function saveOffline(
   } else {
     if (!offlineSupported()) throw new Error("Offline isn't supported in this browser");
     const c = await caches.open(CACHE);
-    for (const u of [r.url, ...subs.map((s) => s.src)]) {
+    // The video must land; only a subtitle may fail. Every failure used to be
+    // swallowed, so a video that never cached (full quota, network drop) was
+    // still listed as saved and failed when played offline (review finding 53).
+    await c.add(new Request(r.url, { credentials: "include" }));
+    for (const u of subs.map((s) => s.src)) {
       try { await c.add(new Request(u, { credentials: "include" })); } catch { /* subtitle may 404 */ }
     }
     entry = { id, ep, url: r.url, subtitles: subs, label: label || "", at: Date.now() };
