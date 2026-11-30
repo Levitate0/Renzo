@@ -26,7 +26,7 @@ export interface AniListMedia {
   relations?: { edges: { relationType: string; node: { id: number; type: string | null; format: string | null } }[] } | null;
 }
 
-const MEDIA_FIELDS = `
+export const MEDIA_FIELDS = `
   id
   idMal
   format
@@ -218,13 +218,6 @@ function chargeCaller(): void {
   }
   mine.tokens--;
   guests.tokens--;
-}
-
-/** Test hook: forget every user's and the guests' spend. */
-export function resetUserBudgets(): void {
-  userBuckets.clear();
-  guestBucket.tokens = GUEST_BURST;
-  guestBucket.last = Date.now();
 }
 
 async function gql<T>(

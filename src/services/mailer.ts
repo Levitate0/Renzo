@@ -39,8 +39,3 @@ export async function sendMail(to: string, subject: string, html: string, text?:
   });
   log.info(`sent "${subject}" to ${to}`);
 }
-
-/** Verify the connection with the provided (or saved) settings — for the test button. */
-export async function verifySmtp(s: SmtpSettings): Promise<void> {
-  await transport(s).verify();
-}

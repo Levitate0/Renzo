@@ -90,7 +90,7 @@ export function DevicesPane() {
   const revoke = async (s: DeviceSession) => {
     const msg = s.current
       ? "Sign out of this browser? You'll need to sign in again here."
-      : `Revoke "${deviceLabel(s)}"? It will be signed out immediately and has to be paired again.`;
+      : `Revoke "${deviceLabel(s)}"? It will be signed out immediately and has to ${s.tv ? "be paired" : "sign in"} again.`;
     if (!window.confirm(msg)) return;
     setBusyId(s.id);
     try {
@@ -176,7 +176,7 @@ export function DevicesPane() {
                     )}
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {s.deviceName ? "Paired" : "Signed in"} {absDate(s.createdAt)} · last seen{" "}
+                    {s.tv ? "Paired" : "Signed in"} {absDate(s.createdAt)} · last seen{" "}
                     {s.current ? "now" : relTime(s.lastSeenAt)}
                   </div>
                 </div>

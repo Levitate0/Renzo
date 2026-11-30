@@ -15,7 +15,6 @@ export interface DebridApi {
 }
 
 export type Provider = "realdebrid" | "alldebrid";
-export const LABELS: Record<Provider, string> = { realdebrid: "Real-Debrid", alldebrid: "AllDebrid" };
 
 export interface Resolved { name: Provider; token: string; api: DebridApi }
 

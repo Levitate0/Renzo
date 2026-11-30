@@ -85,11 +85,6 @@ function release(userId: string): void {
   else running--;
 }
 
-/** Test/diagnostic view of the limiter. */
-export function limiterState() {
-  return { running, waiting: waiting.length, perUser: Object.fromEntries(perUser) };
-}
-
 function runFfmpeg(args: string[]): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const p = spawn("ffmpeg", args, { stdio: "ignore" });

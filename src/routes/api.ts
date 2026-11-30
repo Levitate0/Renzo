@@ -1112,6 +1112,19 @@ api.get("/history", wrap(async (req: AuthedRequest, res) => {
 }));
 
 // --- Updates feed: new episodes / seasons for saved titles (anime + movies) --
+/** Library ids whose season chains the Updates feed walks: one per series (a
+ *  chain covers the whole franchise) and the most recently added first. It was
+ *  libIds.slice(0, 20): the 20 OLDEST entries, franchise repeats included, so a
+ *  library past 20 titles never heard of a sequel to anything added later. */
+export function newSeasonProbes(libIds: number[], seriesKey: (id: number) => number, max: number): number[] {
+  const bySeries = new Map<number, number>();
+  for (let i = libIds.length - 1; i >= 0 && bySeries.size < max; i--) {
+    const k = seriesKey(libIds[i]);
+    if (!bySeries.has(k)) bySeries.set(k, libIds[i]);
+  }
+  return [...bySeries.values()];
+}
+
 api.get("/updates", wrap(async (req, res) => {
   const user = req.user!;
   const libIds = user.library ?? [];
@@ -1147,7 +1160,7 @@ api.get("/updates", wrap(async (req, res) => {
 
   // New seasons: sequels of saved titles that aren't in the library yet.
   const seenSeasons = new Set<number>();
-  for (const id of libIds.slice(0, 20)) {
+  for (const id of newSeasonProbes(libIds, canon, 20)) {
     // A brand-new season isn't in the DB yet, so it has no genres of its own.
     // Inherit the parent's tags: a sequel to an adult series is adult, and
     // erring toward hiding is the right way to be wrong here.

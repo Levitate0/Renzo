@@ -158,7 +158,7 @@ export function AccountPane() {
               Password
             </div>
             {passError && (
-              <div className="rounded-md bg-red-50 p-3 text-sm text-red-500 dark:bg-red-950">{passError}</div>
+              <div className="rounded-md p-3 text-sm text-red-500 bg-red-950">{passError}</div>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">

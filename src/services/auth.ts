@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqual, createHmac, createHash } from "node:crypto";
+import { randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqual, createHmac } from "node:crypto";
 import { promisify } from "node:util";
 import { isIP } from "node:net";
 import type { Request, Response, NextFunction } from "express";
@@ -66,11 +66,6 @@ async function scrypt(pw: string, salt: Buffer, len: number, priority = false): 
   }
 }
 
-/** Test/diagnostic: scrypt calls running and queued right now. */
-export function scryptLoad(): { active: number; queued: number } {
-  return { active: scryptActive, queued: scryptWaiters.length + scryptPriority.length };
-}
-
 export const SESSION_COOKIE = "fsa_session";
 
 // ---------------------------------------------------------------------------
@@ -117,7 +112,10 @@ export function validCredentialShape(username: string, password: string): string
 // Users
 // ---------------------------------------------------------------------------
 export function setupRequired(): boolean {
-  return db.users().length === 0;
+  // The AUTH_DISABLED stand-in ("system", no password) is stored as a user, so
+  // counting it closed setup for good: unsetting AUTH_DISABLED left an install
+  // whose only account cannot sign in.
+  return !db.users().some((u) => u.id !== "system");
 }
 
 export async function createUser(
@@ -157,7 +155,6 @@ export async function createUser(
 // ---------------------------------------------------------------------------
 // Roles
 // ---------------------------------------------------------------------------
-export const ROLES: Role[] = ["owner", "manager", "user"];
 export function isStaff(role: Role | undefined): boolean {
   return role === "owner" || role === "manager";
 }
@@ -278,15 +275,6 @@ function resolveSession(token: string): { s: SessionRecord; viaPrev: boolean } |
   if (cur) return { s: cur, viaPrev: false };
   const prev = db.getSessionByPrevToken(token);
   return prev ? { s: prev, viaPrev: true } : undefined;
-}
-
-/**
- * Opaque handle for a session, derived with sha256 from its token. The device
- * list is rendered and revoked with THIS, never the token, so a live credential
- * is never handed to a page (or logged, or put in a URL).
- */
-export function sessionId(token: string): string {
-  return createHash("sha256").update(token).digest("hex").slice(0, 32);
 }
 
 // Last-seen tracking. db.json is rewritten IN FULL on every save, so stamping
@@ -682,12 +670,6 @@ export const RESET_TTL_MS = 30 * 60_000;
 const RESET_REISSUE_MS = 10 * 60_000;
 export function resetTokenFresh(user: UserRecord, now = Date.now()): boolean {
   return Boolean(user.resetToken && user.resetExpires && user.resetExpires - RESET_TTL_MS + RESET_REISSUE_MS > now);
-}
-
-/** Test/diagnostic: how many sources are tracked right now, after a sweep. */
-export function limiterSizes(): { attempts: number; forgot: number; accounts: number } {
-  sweepLimiters(true);
-  return { attempts: attempts.size, forgot: forgotHits.size, accounts: acctReal.size + acctOther.size };
 }
 
 // ---------------------------------------------------------------------------

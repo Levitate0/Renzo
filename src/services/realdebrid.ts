@@ -77,6 +77,21 @@ export async function addAndPrepare(
   opts: { episode?: number; episodes?: number[]; timeoutMs?: number } = {},
 ): Promise<RdTorrentInfo> {
   const id = await addMagnet(token, magnet);
+  // Any failure from here on (a 5xx, a rejected selection) would otherwise
+  // leave the torrent on the account with nothing holding its id.
+  try {
+    return await prepareAdded(token, id, opts);
+  } catch (e) {
+    await deleteTorrent(token, id);
+    throw e;
+  }
+}
+
+async function prepareAdded(
+  token: string,
+  id: string,
+  opts: { episode?: number; episodes?: number[]; timeoutMs?: number },
+): Promise<RdTorrentInfo> {
   // Wait for file listing to be available, then choose video files.
   let info = await pollUntil(token, id, (i) => i.files.length > 0 || i.status === "downloaded", 20_000);
 
@@ -86,8 +101,7 @@ export async function addAndPrepare(
   // origin. An empty listing (metadata still loading) keeps the old "all"
   // path; library.targetFor refuses a non-video file at save time regardless.
   if (info.files.length && !videoFiles.length) {
-    await deleteTorrent(token, id);
-    throw new Error("torrent has no video files");
+    throw new Error("torrent has no video files"); // addAndPrepare deletes it
   }
   const pool = videoFiles;
 
@@ -193,11 +207,6 @@ export async function accountInfo(token: string): Promise<RdAccount | null> {
 export async function checkToken(token: string): Promise<{ acct: RdAccount | null; invalid: boolean }> {
   try { return { acct: await rd<RdAccount>(token, "/user"), invalid: false }; }
   catch (e) { return { acct: null, invalid: /-> 40[13]:/.test(String(e)) }; }
-}
-
-export async function accountOk(token: string): Promise<boolean> {
-  const info = await accountInfo(token);
-  return Boolean(info);
 }
 
 export function isPremium(info: RdAccount | null): boolean {

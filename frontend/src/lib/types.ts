@@ -131,9 +131,11 @@ export interface TvApproveResult {
  *  handle, NOT the session token — safe to render and to DELETE against. */
 export interface DeviceSession {
   id: string;
-  /** Null for sessions that never supplied one — i.e. ordinary browser logins;
-   *  paired TVs carry the name the device sent to /auth/tv/code. */
+  /** A best-effort label from the User-Agent at sign-in (every login has one
+   *  now); paired TVs carry the name the device sent to /auth/tv/code. */
   deviceName: string | null;
+  /** A session created by TV pairing — the only rows that are "Paired". */
+  tv: boolean;
   createdAt: string | number;
   lastSeenAt: string | number;
   /** True for the session this page is using — revoking it is a sign-out. */

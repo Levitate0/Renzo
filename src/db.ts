@@ -8,7 +8,8 @@ import type { DbShape, Title, DownloadJob, UserRecord, SessionRecord, InviteReco
 const log = logger("db");
 
 /**
- * Tiny persistent JSON store with atomic writes and a serialized write queue.
+ * Tiny persistent JSON store with atomic, fsynced writes (one previous copy in
+ * db.json.bak) and a serialized write queue.
  * Plenty for a single-user personal media app; swap for SQLite if it grows.
  */
 class Store {
@@ -19,9 +20,30 @@ class Store {
 
   async init(): Promise<void> {
     await fs.mkdir(config.dataDir, { recursive: true });
+    const bak = `${this.path}.bak`;
+    const read = async (p: string) => JSON.parse(await fs.readFile(p, "utf8")) as DbShape;
+    let data: DbShape | undefined;
     try {
-      const raw = await fs.readFile(this.path, "utf8");
-      this.data = JSON.parse(raw);
+      data = await read(this.path);
+    } catch (e) {
+      // Only a MISSING file means a fresh install, and only once the backup is
+      // missing too. A file that exists but will not parse falls back to the
+      // previous write's copy; failing that (or any other read error) the
+      // server refuses to start: an overwrite with an empty database lost
+      // every user and title and handed the setup page to whoever came first.
+      const missing = (e as NodeJS.ErrnoException)?.code === "ENOENT";
+      if (missing || e instanceof SyntaxError) data = await read(bak).catch(() => undefined);
+      if (data) {
+        log.warn(`db.json ${missing ? "missing" : "unreadable"}; restored the previous copy from db.json.bak`, String(e));
+        // Moved aside, not copied: the next write backs up db.json onto .bak.
+        if (!missing) await fs.rename(this.path, `${this.path}.corrupt-${Date.now()}`);
+      } else if (!missing) {
+        log.error("db.json exists but could not be read; refusing to start rather than overwrite it", String(e));
+        throw e;
+      }
+    }
+    if (data) {
+      this.data = data;
       this.data.titles ??= [];
       this.data.jobs ??= [];
       this.data.users ??= [];
@@ -35,16 +57,7 @@ class Store {
         if ((u.role as string) === "admin") { u.role = "owner"; migrated = true; }
       }
       if (migrated) await this.flush();
-    } catch (e) {
-      // Only a MISSING file means a fresh install. Anything else (a file
-      // that exists but will not parse) used to land here too and was then
-      // overwritten with an empty database: every user and title gone, and
-      // with no users the setup page would hand the owner account to
-      // whoever opened it first. Refuse to start instead and leave the file.
-      if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        log.error("db.json exists but could not be read; refusing to start rather than overwrite it", String(e));
-        throw e;
-      }
+    } else {
       log.info("no db found, starting fresh at", this.path);
       await this.flush();
     }
@@ -67,8 +80,20 @@ class Store {
     const run = this.writing.catch(() => {}).then(async () => {
       this.queued = null; // changes from here on need the next write
       const tmp = `${this.path}.tmp`;
-      await fs.writeFile(tmp, JSON.stringify(this.data, null, 2));
+      const fh = await fs.open(tmp, "w");
+      try {
+        await fh.writeFile(JSON.stringify(this.data, null, 2));
+        await fh.sync(); // on disk before the rename can expose it
+      } finally {
+        await fh.close();
+      }
+      // One previous copy for init to fall back on.
+      await fs.copyFile(this.path, `${this.path}.bak`).catch((e) => {
+        if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") throw e;
+      });
       await fs.rename(tmp, this.path);
+      // Persist the rename itself; best-effort, as some filesystems refuse a directory fsync.
+      await fs.open(config.dataDir, "r").then((d) => d.sync().finally(() => d.close())).catch(() => {});
     });
     this.queued = run;
     this.writing = run.catch((e) => log.error("flush failed", String(e)));

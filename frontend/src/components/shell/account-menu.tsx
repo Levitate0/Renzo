@@ -222,7 +222,7 @@ export function AccountMenu() {
                 </TvMenuItem>
               )}
               {/* Account — every role: per-user settings (password/email,
-                  credentials, library defaults, API key). */}
+                  credentials, library defaults, devices). */}
               <TvMenuItem onClick={() => go("/account/")}>
                 <KeyRound className="mr-2 h-4 w-4" /> Account
               </TvMenuItem>
@@ -292,7 +292,7 @@ export function AccountMenu() {
             </DropdownMenuItem>
           )}
           {/* Account — every role: per-user settings (password/email,
-              credentials, library defaults, API key). */}
+              credentials, library defaults, devices). */}
           <DropdownMenuItem className={MENU_ITEM_CLS} onSelect={() => router.push("/account/")}>
             <KeyRound className="mr-2 h-4 w-4" /> Account
           </DropdownMenuItem>

@@ -195,8 +195,3 @@ export function checksFor(user?: UserRecord, staff = false): PublicCheck[] {
   }
   return out;
 }
-
-/** Count for the header dot. */
-export function warningCount(user?: UserRecord, staff = false): number {
-  return checksFor(user, staff).length;
-}

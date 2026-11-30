@@ -45,8 +45,10 @@ export function LoginGate() {
     }
   }
 
-  // Forgot password: username-gated; the response is ALWAYS generic (no
-  // account/email enumeration) — old app.js #forgotBtn.
+  // Forgot password: username-gated; an accepted request is ALWAYS answered
+  // generically (no account/email enumeration) — old app.js #forgotBtn. A
+  // refusal (429 rate limit) or an unreachable server sent nothing, so it is
+  // shown as an error instead of the "link was sent" toast.
   async function forgot() {
     const u = username.trim();
     if (!u) {
@@ -54,19 +56,25 @@ export function LoginGate() {
       return;
     }
     setBusy(true);
+    setError("");
     try {
-      await fetch("/api/auth/forgot", {
+      const r = await fetch("/api/auth/forgot", {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ username: u }),
       });
+      if (r.ok) {
+        toast("If that account exists and has an email set, a reset link was sent.");
+      } else {
+        const data = (await r.json().catch(() => ({}))) as { error?: string };
+        setError(data.error || "Couldn't request a reset link — try again later");
+      }
     } catch {
-      /* generic regardless */
+      setError("Couldn't reach the server — try again");
+    } finally {
+      setBusy(false);
     }
-    setError("");
-    toast("If that account exists and has an email set, a reset link was sent.");
-    setBusy(false);
   }
 
   return (

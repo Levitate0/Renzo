@@ -108,6 +108,14 @@ export async function exists(abs: string): Promise<boolean> {
   }
 }
 
+/** A failed write removes its half-written .part (it was left in the library). */
+function dropPart(tmp: string) {
+  return async (e: unknown): Promise<never> => {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw e;
+  };
+}
+
 /** Stream a remote (Real-Debrid direct) URL to disk, reporting 0..1 progress. */
 export async function downloadTo(
   url: string,
@@ -125,7 +133,7 @@ export async function downloadTo(
     if (total) onProgress?.(received / total, received);
   });
   const tmp = `${abs}.part`;
-  await pipeline(src, createWriteStream(tmp));
+  await pipeline(src, createWriteStream(tmp)).catch(dropPart(tmp));
   await fs.rename(tmp, abs);
   log.info("saved", relative(config.libraryDir, abs), `${(received / 1e9).toFixed(2)} GB`);
   return { bytes: received };
@@ -147,6 +155,6 @@ async function saveImage(url: string, abs: string): Promise<void> {
   if (!res.ok || !res.body) return;
   await fs.mkdir(dirname(abs), { recursive: true });
   const tmp = `${abs}.part`;
-  await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(tmp));
+  await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(tmp)).catch(dropPart(tmp));
   await fs.rename(tmp, abs);
 }

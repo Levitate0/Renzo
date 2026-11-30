@@ -124,7 +124,7 @@ export function AdultToggle({ className }: { className?: string }) {
       title={hidden ? "Adult (18+) titles are hidden" : "Adult (18+) titles are shown"}
       className={cn(
         "h-8 shrink-0 gap-1.5 px-2.5 text-xs",
-        !hidden && "border-amber-500/50 bg-amber-500/10 text-amber-600 hover:bg-amber-500/15 dark:text-amber-400",
+        !hidden && "border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/15 text-amber-400",
         className,
       )}
     >

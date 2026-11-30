@@ -39,7 +39,7 @@ export interface AutofillGuardProps {
  * Spread onto a normal input/textarea: autofill opt-out attrs + the
  * readonly-until-first-focus guard. Once unlocked it stays unlocked (matches
  * the old one-shot listener). Don't use on fields that are readonly by design
- * (e.g. the API-key display) — those need no guard.
+ * — those need no guard.
  *
  *   const guard = useAutofillGuard();
  *   <Input {...guard} />

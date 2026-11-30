@@ -112,15 +112,7 @@ async function aniGql<T>(token: string, query: string, variables: Record<string,
 const LIST_FIELDS = `
   progress
   status
-  media {
-    id idMal format status episodes seasonYear genres
-    nextAiringEpisode { episode }
-    description(asHtml: false)
-    title { romaji english native }
-    synonyms
-    coverImage { extraLarge large }
-    bannerImage
-  }`;
+  media { ${anilist.MEDIA_FIELDS} }`; // the same fields toTitle reads: a shorter list cleared isAdult and the airing time on import
 
 /**
  * Merge freshly-fetched AniList metadata into the library IN PLACE — running
@@ -207,23 +199,6 @@ export async function importAniList(user?: UserRecord): Promise<{ imported: numb
   }
   log.info(`imported ${imported} titles from AniList${user ? ` for ${user.username}` : ""}`);
   return { imported, watchingIds };
-}
-
-/**
- * Retire tracker-granted auto flags for titles nobody is watching anymore.
- * Only touches flags the tracker itself set — manual toggles are untouched.
- */
-export async function retireAutoFlags(stillWatching: Set<number>): Promise<void> {
-  let changed = false;
-  for (const t of db.titles()) {
-    if (t.autoFromTracker && t.autoDownload && !stillWatching.has(t.id)) {
-      t.autoDownload = false;
-      t.autoFromTracker = false;
-      changed = true;
-      log.info(`auto-download retired for ${t.romaji} (no longer watching)`);
-    }
-  }
-  if (changed) await db.save();
 }
 
 async function anilistScrobble(token: string, mediaId: number, progress: number): Promise<void> {

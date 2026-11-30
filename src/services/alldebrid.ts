@@ -116,10 +116,16 @@ export async function addAndPrepare(
   // Poll until the magnet is Ready (cached / finished) or we time out.
   const start = Date.now();
   const limit = opts.timeoutMs ?? 90_000;
-  let info = await getInfo(key, id);
-  while (info.status !== "downloaded" && info.status !== "error" && Date.now() - start < limit) {
-    await new Promise((r) => setTimeout(r, 2000));
+  let info: RdTorrentInfo;
+  try {
     info = await getInfo(key, id);
+    while (info.status !== "downloaded" && info.status !== "error" && Date.now() - start < limit) {
+      await new Promise((r) => setTimeout(r, 2000));
+      info = await getInfo(key, id);
+    }
+  } catch (e) {
+    await deleteTorrent(key, id); // nothing else holds the id yet
+    throw e;
   }
   if (info.status !== "downloaded") log.warn(`magnet ${id} not ready (status=${info.status})`);
   return info;

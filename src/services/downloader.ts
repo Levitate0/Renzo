@@ -523,6 +523,15 @@ async function resolveDebridLinkInner(
         await api.deleteTorrent(token, info.id);
         continue; // not cached / still downloading — try the next candidate
       }
+      // Before anything points at this torrent: a release without this episode
+      // is deleted, not left on the account while the next candidate is tried.
+      let link: rd.RdLink;
+      try {
+        link = await api.resolveEpisodeLink(token, info, t.type === "movie" ? undefined : ep.number);
+      } catch (e) {
+        await api.deleteTorrent(token, info.id);
+        throw e;
+      }
       ep.rdTorrentId = info.id;
       ep.magnet = cand.magnet;
       ep.updatedAt = new Date().toISOString();
@@ -544,7 +553,7 @@ async function resolveDebridLinkInner(
           }
         }
       }
-      return await api.resolveEpisodeLink(token, info, t.type === "movie" ? undefined : ep.number);
+      return link;
     } catch (e) {
       lastErr = e;
       log.warn("candidate failed", cand.title, String(e));
@@ -709,11 +718,15 @@ class DownloadQueue {
     const job = db.getJob(jobId);
     if (!job) return;
     const t = db.getTitle(job.titleId);
-    if (!t) return void (await this.fail(job, "title missing"));
     const user = db.getUser(job.userId);
-    if (!user) return void (await this.fail(job, "account removed"));
     const dbr = debrid.resolveDebrid(user);
-    if (!dbr) return void (await this.fail(job, "No debrid service connected for this account"));
+    if (!t || !user || !dbr) {
+      // The episode was marked "queued" at enqueue; left there, autodl skips it
+      // and the UI shows it queued until the next restart.
+      const ep = user && peekUserEp(user, job.titleId, job.episode);
+      if (ep) { ep.status = "failed"; ep.updatedAt = new Date().toISOString(); }
+      return void (await this.fail(job, !t ? "title missing" : !user ? "account removed" : "No debrid service connected for this account"));
+    }
     const ep = getUserEp(user, job.titleId, job.episode);
 
     try {

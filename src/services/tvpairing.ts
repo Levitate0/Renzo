@@ -550,19 +550,3 @@ export function deny(userCode: string, source: string): CodeResult {
   );
   return { ok: true, view: view(r.p) };
 }
-
-/**
- * Test/diagnostic helper: how big are the in-memory tables right now, after a
- * forced sweep. Every one of them is keyed on something a caller supplies (its
- * address) and walked linearly, so "does this shrink again" is a property worth
- * being able to assert rather than reason about.
- */
-export function tableSizes(): { pending: number; sources: number; rateWindows: number; failWindows: number } {
-  sweep(true);
-  return {
-    pending: byUserCode.size,
-    sources: liveBySource.size,
-    rateWindows: codeHits.size,
-    failWindows: attemptFails.size,
-  };
-}
