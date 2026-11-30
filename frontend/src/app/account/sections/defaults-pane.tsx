@@ -11,11 +11,9 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { TvSelect } from "@/components/ui/tv-select";
 import { useAuth } from "@/contexts/auth-context";
 import { api } from "@/lib/api";
-import { chooseDownloadFolder, getDownloadFolder, nativeStore } from "@/lib/offline";
 import type { FolderInfo, PublicUser } from "@/lib/types";
 
 import { errMsg, Field, PaneSection } from "@/components/settings/shared";
@@ -82,27 +80,6 @@ export function DefaultsPane() {
   // Keep a stale saved folder selectable even if it's not in the list anymore.
   const folderNames = folders.map((f) => f.name);
   if (folder !== NONE && !folderNames.includes(folder)) folderNames.push(folder);
-
-  // Offline download folder (native shells only, old initDownloadFolderUI).
-  const [showDlRow, setShowDlRow] = useState(false);
-  const [dlFolder, setDlFolder] = useState("");
-  useEffect(() => {
-    if (!nativeStore()) return;
-    setShowDlRow(true);
-    void getDownloadFolder().then((f) => setDlFolder(f || ""));
-  }, []);
-
-  const pickDlFolder = async () => {
-    try {
-      const f = await chooseDownloadFolder();
-      if (f) {
-        setDlFolder(f);
-        toast("Download folder set");
-      }
-    } catch (e) {
-      toast(errMsg(e) || "Couldn't set folder");
-    }
-  };
 
   const save = async () => {
     try {
@@ -183,30 +160,6 @@ export function DefaultsPane() {
           <Checkbox checked={autoDl} onCheckedChange={(v) => setAutoDl(v === true)} />
           <span>Auto-download new episodes to your own Real-Debrid</span>
         </label>
-      )}
-
-      {showDlRow && (
-        <Field
-          label="Offline download folder (this device)"
-          hint={
-            <>
-              Where episodes you &quot;Save offline&quot; are stored on this device. Desktop/mobile
-              app only.
-            </>
-          }
-        >
-          <div className="flex flex-wrap gap-2">
-            <Input
-              readOnly
-              className="w-full flex-1 sm:w-auto"
-              placeholder="Not set — you'll be asked on first save"
-              value={dlFolder}
-            />
-            <Button className="shrink-0" onClick={() => void pickDlFolder()}>
-              Choose…
-            </Button>
-          </div>
-        </Field>
       )}
 
       <div>

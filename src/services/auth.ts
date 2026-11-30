@@ -5,7 +5,6 @@ import type { Request, Response, NextFunction } from "express";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
 import { db } from "../db.js";
-import { newApiKey } from "./apikeys.js";
 import { clientIp, isLanAddress, limiterBucket, siteBucket } from "./netip.js";
 import type { UserRecord, Role, SessionRecord } from "../types.js";
 
@@ -146,7 +145,6 @@ export async function createUser(
     createdAt: new Date().toISOString(),
     library: [],
     lists: {},
-    apiKey: newApiKey(),
     realDebridToken: seedFromEnv && config.realDebridToken ? config.realDebridToken : undefined,
     anilistToken: seedFromEnv && config.anilistToken ? config.anilistToken : undefined,
     malToken: seedFromEnv && config.malToken ? config.malToken : undefined,
@@ -857,23 +855,6 @@ export function userFromDownloadToken(token: string | undefined, scope: string):
   const u = userFromScopedToken(token, scope);
   if (!u || u.downloadsDenied) return undefined;          // denied accounts can't use outstanding tokens
   return u;
-}
-
-// --- Jellyfin stream tokens --------------------------------------------------
-// The Jellyfin plugin's playback URLs used to carry the long-lived per-user API
-// key in ?key=, and the server re-embedded it in its own redirects — so the key
-// sat in Jellyfin's DB, ffmpeg command lines and any proxy log. Playback now
-// goes through a URL signed for ONE episode path (same HMAC as dtokens, but a
-// distinct "jf-stream:" scope so the two can never stand in for each other).
-// Longer TTL than a dtoken: Jellyfin keeps re-requesting ranges through a long,
-// paused movie. Streaming stays allowed for download-denied accounts, as in
-// the browser, so there is no downloadsDenied check here.
-const STREAM_TOKEN_TTL_MS = 6 * 60 * 60_000;
-export function mintStreamToken(userId: string, path: string): string {
-  return mintScopedToken(userId, "jf-stream:" + path, STREAM_TOKEN_TTL_MS);
-}
-export function userFromStreamToken(token: string | undefined, path: string): UserRecord | undefined {
-  return userFromScopedToken(token, "jf-stream:" + path);
 }
 
 // Middleware for the file + caption download routes: accept a ?dtoken= scoped to

@@ -2,20 +2,15 @@
 /**
  * React glue for ./offline (which stays framework-free). `useOffline()` gives
  * components a hydration-safe snapshot of offline state plus the actions; it
- * also boots the module (initOffline) and wires the download done/failed toasts
- * exactly once per page.
+ * also boots the module (initOffline).
  */
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
 import {
-  chooseDownloadFolder,
   clearOfflineFlag,
   confirmPurge,
-  ensureDownloadFolder,
   fetchSource,
   flushWatched,
-  getDownloadFolder,
   getMeta,
   getOffline,
   hasOffline,
@@ -23,7 +18,6 @@ import {
   keepDownloads,
   manifest,
   markOffline,
-  nativeStore,
   offlineCount,
   offlineDetail,
   offlineEntries,
@@ -40,23 +34,10 @@ import {
   schedulePurge,
   setMeta,
   subscribeOffline,
-  type OfflineEvent,
 } from "./offline";
-import { isNativeShell, isTv, renzoServer } from "./native";
+import { isTv } from "./tv";
 import { api } from "./api";
 import { setOfflineApi } from "./offline";
-
-// Toasts are wired once (module-level), no matter how many components mount
-// the hook — mirrors the old single boot-time listener (app.js ~425).
-let toastsWired = false;
-function wireToasts(): void {
-  if (toastsWired) return;
-  toastsWired = true;
-  subscribeOffline((ev: OfflineEvent) => {
-    if (ev.type === "download-done") toast(`Downloaded ${ev.title}`.trim());
-    else if (ev.type === "download-error") toast(`Download failed: ${ev.error}`);
-  });
-}
 
 const subscribe = (cb: () => void) => subscribeOffline(() => cb());
 const getServerVersion = () => -1;
@@ -68,10 +49,6 @@ export interface OfflineSnapshot {
   tv: boolean;
   /** Offline saving available at all (false on TV and unsupported browsers). */
   supported: boolean;
-  /** Downloads stored on disk via a native bridge (Capacitor/Electron). */
-  native: boolean;
-  /** RenzoServer plugin present → show "Change server" in the account menu. */
-  canChangeServer: boolean;
   /** Number of saved downloads. */
   count: number;
   /** Purge-on-reconnect prompt: null hidden, else the count to confirm. */
@@ -84,8 +61,6 @@ const INITIAL: OfflineSnapshot = {
   online: true,
   tv: false,
   supported: false,
-  native: false,
-  canChangeServer: false,
   count: 0,
   purgePrompt: null,
   ready: false,
@@ -105,7 +80,6 @@ export function useOffline() {
     // 402 → credentials pane) — the core stays framework-free by injection.
     setOfflineApi((path, opts) => api(path, opts));
     initOffline();
-    wireToasts();
   }, []);
 
   useEffect(() => {
@@ -113,8 +87,6 @@ export function useOffline() {
       online: typeof navigator === "undefined" ? true : navigator.onLine,
       tv: isTv(),
       supported: offlineSupported(),
-      native: nativeStore(),
-      canChangeServer: !!renzoServer(),
       count: offlineCount(),
       purgePrompt: purgePromptCount(),
       ready: true,
@@ -141,9 +113,6 @@ export function useOffline() {
       purgeAll: purgeAllOffline,
       fetchSource,
       playbackFor,
-      ensureDownloadFolder,
-      getDownloadFolder,
-      chooseDownloadFolder,
       queueWatched,
       flushWatched,
       markOffline,
@@ -154,13 +123,4 @@ export function useOffline() {
     }),
     [snap],
   );
-}
-
-/** Convenience for components that only need the shell flags. */
-export function useNativeShell(): { native: boolean; tv: boolean; ready: boolean } {
-  const [state, setState] = useState({ native: false, tv: false, ready: false });
-  useEffect(() => {
-    setState({ native: isNativeShell(), tv: isTv(), ready: true });
-  }, []);
-  return state;
 }

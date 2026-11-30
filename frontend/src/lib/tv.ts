@@ -8,14 +8,44 @@
 // isTv() — the ONE contract check every component uses (CONTRACTS.md):
 //   isTv() = window.__RENZO_TV || <html>.tv-nav || <body>.tv-nav
 // On TV: no offline features anywhere, no offline gate, mode pill is
-// display-only. The framework-free implementation lives in lib/native.ts
-// (offline.ts needs it without React); re-exported here so both import paths
-// stay valid.
+// display-only. isTv() is framework-free (offline.ts and api.ts use it too).
 // ---------------------------------------------------------------------------
 import { useEffect, useState } from "react";
-import { isTv } from "./native";
+declare global {
+  interface Window {
+    /** TV flag a shell may set before load. */
+    __RENZO_TV?: boolean;
+    /** Provided by public/tvnav.js. */
+    RenzoTV?: {
+      enable: () => void;
+      isOn: () => boolean;
+      /** Returns true if it consumed Back. */
+      back: () => boolean;
+      playPause: () => boolean;
+    };
+  }
+}
 
-export { isTv } from "./native";
+/**
+ * TV detection per CONTRACTS: the shell flag OR the tv-nav class tvnav.js puts
+ * on <html>/<body>. On TV every offline feature is OFF (mains-powered, no SD
+ * card, useless without wifi) — check this before showing offline UI.
+ */
+export function isTv(): boolean {
+  if (typeof window === "undefined" || typeof document === "undefined") return false;
+  return (
+    !!window.__RENZO_TV ||
+    document.documentElement.classList.contains("tv-nav") ||
+    document.body.classList.contains("tv-nav") ||
+    // Synchronous fallback: the flag arrives via a native poke and the class
+    // via tvnav's deferred enable — both can lose a race against early boot
+    // logic (the credentials auto-nudge fired before either landed and
+    // navigated TVs into a settings trap). "AndroidTV" (no space) is our own
+    // shell's UA marker; the rest are stock TV/console browsers.
+    /Android TV|AndroidTV|AFT[A-Z]|BRAVIA|GoogleTV|Google TV|Web0S|WebOS|Tizen|SMART-TV|SmartTV|CrKey|Xbox|PlayStation/i
+      .test(navigator.userAgent)
+  );
+}
 
 /**
  * True when running on a TV (shell flag or the `tv-nav` class tvnav.js sets).

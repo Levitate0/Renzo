@@ -38,13 +38,11 @@ import {
   LogOut,
   Medal,
   Palette,
-  Server,
   Settings,
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
-import { toast } from "sonner";
 
 import { useHideAdult } from "@/components/media/content-filter";
 import { AvatarDialog } from "@/components/shell/avatar-dialog";
@@ -59,7 +57,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/auth-context";
-import { renzoServer } from "@/lib/native";
 import { useIsTv } from "@/lib/tv";
 import type { PublicUser, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -180,13 +177,6 @@ export function AccountMenu() {
   const [tvOpen, setTvOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [avOpen, setAvOpen] = useState(false);
-  // Plugin presence is only knowable client-side — never show a control the
-  // shell can't honour (old app checked window.Capacitor.Plugins.RenzoServer).
-  const [canChangeServer, setCanChangeServer] = useState(false);
-  useEffect(() => {
-    setCanChangeServer(!!renzoServer());
-  }, []);
-
   // Old app: any click outside `.acct` closes the menu (public/app.js:2341).
   useEffect(() => {
     if (!tvOpen) return;
@@ -197,16 +187,6 @@ export function AccountMenu() {
     return () => document.removeEventListener("click", onDoc);
   }, [tvOpen]);
 
-  async function changeServer() {
-    if (!window.confirm("Disconnect from this server? You'll be asked for a server address next time.")) {
-      return;
-    }
-    try {
-      await renzoServer()?.clear();
-    } catch (e) {
-      toast("Couldn't switch server: " + (e instanceof Error ? e.message : String(e)));
-    }
-  }
 
   if (tv) {
     const go = (href: string) => {
@@ -250,16 +230,6 @@ export function AccountMenu() {
               {isOwner && (
                 <TvMenuItem onClick={() => go("/settings/")}>
                   <Settings className="mr-2 h-4 w-4" /> Settings
-                </TvMenuItem>
-              )}
-              {canChangeServer && (
-                <TvMenuItem
-                  onClick={() => {
-                    setTvOpen(false);
-                    void changeServer();
-                  }}
-                >
-                  <Server className="mr-2 h-4 w-4" /> Change server
                 </TvMenuItem>
               )}
             </div>
@@ -330,11 +300,6 @@ export function AccountMenu() {
           {isOwner && (
             <DropdownMenuItem className={MENU_ITEM_CLS} onSelect={() => router.push("/settings/")}>
               <Settings className="mr-2 h-4 w-4" /> Settings
-            </DropdownMenuItem>
-          )}
-          {canChangeServer && (
-            <DropdownMenuItem className={MENU_ITEM_CLS} onSelect={() => void changeServer()}>
-              <Server className="mr-2 h-4 w-4" /> Change server
             </DropdownMenuItem>
           )}
 

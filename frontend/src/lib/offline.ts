@@ -4,8 +4,7 @@
  * offline-library rendering ~1950–2070, turned into data functions).
  *
  * Save while online, watch with no network, purge on reconnect (after asking).
- * Browsers/PWA store in Cache Storage; native shells store on disk through the
- * RenzoNative bridge (see ./native). Storage layout is a localStorage manifest
+ * Downloads are stored in Cache Storage. Storage layout is a localStorage manifest
  * of `{ id, ep, url, subtitles[] }` keyed `"id:ep"`.
  *
  * This file is framework-free (NO React imports) and SSR-safe. React glue lives
@@ -14,14 +13,7 @@
  */
 
 import { AUTH_GATE_EVENT } from "./api";
-import {
-  getNativeBridge,
-  convertFileSrc,
-  isTv,
-  onDownloadProgress,
-  requestDownloadNotifications,
-  type NativeSubtitle,
-} from "./native";
+import { isTv } from "./tv";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -42,8 +34,6 @@ export interface OfflineEntry {
   subtitles: SubtitleTrack[];
   label: string;
   at: number;
-  /** Background download still in flight (cleared by progress/status reconcile). */
-  pending?: boolean;
 }
 
 /** What /titles/:id/play/:ep and /titles/:id/offline/:ep return (subset used). */
@@ -160,9 +150,7 @@ export interface OfflineTitleDetail {
 
 export type OfflineEvent =
   | { type: "change" }
-  | { type: "purge-prompt"; count: number }
-  | { type: "download-done"; key: string; title: string }
-  | { type: "download-error"; key?: string; error: string };
+  | { type: "purge-prompt"; count: number };
 
 // ---------------------------------------------------------------------------
 // Constants + storage primitives
@@ -271,11 +259,6 @@ export function offlineEntries(): OfflineEntry[] {
   return Object.values(manifest());
 }
 
-/** True when this shell stores downloads on disk (Capacitor/Electron bridge). */
-export function nativeStore(): boolean {
-  return !!getNativeBridge();
-}
-
 /**
  * Offline available at all? ALWAYS false on TV (no SD card, no SAF picker,
  * mains + network powered — feature switched off there by user request; the
@@ -283,7 +266,6 @@ export function nativeStore(): boolean {
  */
 export function offlineSupported(): boolean {
   if (isTv()) return false;
-  if (nativeStore()) return true;
   return typeof navigator !== "undefined" && "serviceWorker" in navigator &&
     typeof window !== "undefined" && "caches" in window;
 }
@@ -292,41 +274,21 @@ export function offlineSupported(): boolean {
 // Playback + save/remove/purge
 // ---------------------------------------------------------------------------
 
-/**
- * Resolve a saved entry to a playable source. SAF entries (a `saf:` marker) are
- * copied to cache on demand via the native bridge; others store a ready URL.
- */
+/** A saved entry's playable source. */
 export async function playbackFor(e: OfflineEntry): Promise<PlaybackSource> {
-  const bridge = getNativeBridge();
-  if (bridge && bridge.prepare && String(e.url).startsWith("saf:")) {
-    const p = await bridge.prepare(offlineKey(e.id, e.ep));
-    return {
-      url: convertFileSrc(p.url),
-      subtitles: (p.subs || []).map((s) => ({
-        label: s.label || s.lang || "Sub",
-        lang: s.lang || "en",
-        src: convertFileSrc(s.src),
-      })),
-    };
-  }
   return { url: e.url, subtitles: e.subtitles || [] };
 }
 
-/**
- * Pick the resolve endpoint: native shells get token-signed, cookie-free URLs
- * (`/titles/:id/offline/:ep`); the web path reuses the session-cookie one.
- */
+/** Resolve an episode through the session-cookie play endpoint. */
 export async function fetchSource(id: number, ep: number): Promise<ResolvedStream> {
   return (await apiFetch(
-    nativeStore() ? `/titles/${id}/offline/${ep}` : `/titles/${id}/play/${ep}`,
+    `/titles/${id}/play/${ep}`,
   )) as ResolvedStream;
 }
 
 /**
- * Save the video + subtitle tracks. Native shells write to the chosen folder on
- * disk (RenzoDownloader.enqueue → deferred `saf:` url, or RenzoSaf.save);
- * browsers cache via Cache Storage. The manifest entry records a playback `url`
- * + `subtitles: [{label,lang,src}]` resolved per shell.
+ * Save the video + subtitle tracks to Cache Storage. The manifest entry records
+ * a playback `url` + `subtitles: [{label,lang,src}]`.
  */
 export async function saveOffline(
   id: number,
@@ -341,30 +303,7 @@ export async function saveOffline(
     src: s.src || `/api/captions/${s.id}.vtt`,
   }));
   let entry: OfflineEntry;
-  const bridge = getNativeBridge();
-  if (bridge) {
-    // → { url, subs:[{label,lang,src}] } with on-disk playable sources.
-    const res = await bridge.save({
-      key: offlineKey(id, ep),
-      video: r.url,
-      subs: subs as NativeSubtitle[],
-      title: label || `E${ep}`,
-    });
-    // Background downloader resolves immediately (deferred); the file lands via
-    // the foreground service and playback resolves through prepare() later.
-    entry = {
-      id, ep,
-      url: res.url || "",
-      subtitles: (res.subs || []).map((s) => ({
-        label: s.label || s.lang || "Sub",
-        lang: s.lang || "en",
-        src: s.src,
-      })),
-      label: label || "",
-      at: Date.now(),
-      pending: !!res.deferred,
-    };
-  } else {
+  {
     if (!offlineSupported()) throw new Error("Offline isn't supported in this browser");
     const c = await caches.open(CACHE);
     // The video must land; only a subtitle may fail. Every failure used to be
@@ -381,33 +320,6 @@ export async function saveOffline(
   saveMan(m);
 }
 
-/**
- * Native shells stream into a user-picked folder: make sure one is picked
- * (prompting the SAF picker if not). Returns false if the user cancelled —
- * caller should abort with a "Pick a download folder" toast. Always true on
- * web / bridges without a picker. (Old app.js ~1198 and ~1223.)
- */
-export async function ensureDownloadFolder(): Promise<boolean> {
-  const bridge = getNativeBridge();
-  if (!bridge) return true;
-  const folder = await bridge.getFolder();
-  if (folder) return true;
-  const picked = await bridge.chooseFolder();
-  return !!picked;
-}
-
-/** Folder helpers for the settings "download folder" row (old app.js ~2653). */
-export async function getDownloadFolder(): Promise<string | null> {
-  const bridge = getNativeBridge();
-  if (!bridge) return null;
-  try { return await bridge.getFolder(); } catch { return null; }
-}
-export async function chooseDownloadFolder(): Promise<string | null> {
-  const bridge = getNativeBridge();
-  if (!bridge) return null;
-  try { return await bridge.chooseFolder(); } catch { return null; }
-}
-
 /** Convenience: resolve + save one episode (folder must already be ensured). */
 export async function saveEpisodeOffline(id: number, ep: number, label?: string): Promise<void> {
   const r = await fetchSource(id, ep);
@@ -417,10 +329,7 @@ export async function saveEpisodeOffline(id: number, ep: number, label?: string)
 export async function removeOffline(id: number, ep: number): Promise<void> {
   const e = getOffline(id, ep);
   if (e) {
-    const bridge = getNativeBridge();
-    if (bridge) {
-      await bridge.remove(offlineKey(id, ep)).catch(() => {});
-    } else if (offlineSupported()) {
+    if (offlineSupported()) {
       const c = await caches.open(CACHE);
       for (const u of [e.url, ...(e.subtitles || []).map((s) => s.src)]) {
         await c.delete(u, { ignoreSearch: true }).catch(() => {});
@@ -433,10 +342,7 @@ export async function removeOffline(id: number, ep: number): Promise<void> {
 }
 
 export async function purgeAllOffline(): Promise<void> {
-  const bridge = getNativeBridge();
-  if (bridge) {
-    await bridge.purge().catch(() => {});
-  } else if (offlineSupported()) {
+  if (offlineSupported()) {
     try { await caches.delete(CACHE); } catch { /* ignore */ }
   }
   writeJson(KEY, {});
@@ -603,43 +509,6 @@ export function keepDownloads(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Background download bookkeeping
-// ---------------------------------------------------------------------------
-
-/** A deferred (background) download finished — clear its pending flag. */
-export function markOfflineReady(key: string): void {
-  const m = manifest();
-  const e = m[key];
-  if (e && e.pending) {
-    e.pending = false;
-    saveMan(m);
-  }
-}
-
-/**
- * Reconcile pending manifest entries against RenzoDownloader.status(): a
- * download that finished while the app was closed has no live job (or a "done"
- * one) — clear its pending flag so it plays. Errored/running jobs stay pending.
- */
-export async function reconcilePendingDownloads(): Promise<void> {
-  const bridge = getNativeBridge();
-  if (!bridge || !bridge.downloadStatus) return;
-  const m = manifest();
-  const pending = Object.entries(m).filter(([, e]) => e.pending);
-  if (!pending.length) return;
-  const jobs = await bridge.downloadStatus();
-  let changed = false;
-  for (const [key, e] of pending) {
-    const job = jobs[key];
-    if (!job || job.state === "done") {
-      e.pending = false;
-      changed = true;
-    }
-  }
-  if (changed) saveMan(m);
-}
-
-// ---------------------------------------------------------------------------
 // Offline library (Downloads gate) — data for the grid + detail page
 // ---------------------------------------------------------------------------
 
@@ -766,8 +635,7 @@ export function offlineDetail(id: number): OfflineTitleDetail {
 }
 
 // ---------------------------------------------------------------------------
-// Boot wiring — online/offline listeners, reconnect flush/purge, native
-// background progress relay + notification permission. Idempotent; call from
+// Boot wiring — online/offline listeners, reconnect flush/purge. Idempotent; call from
 // the shell provider (useOffline calls it too).
 // ---------------------------------------------------------------------------
 
@@ -791,23 +659,6 @@ export function initOffline(): void {
   if (navigator.onLine) {
     schedulePurge();
     void flushWatched(); // sync any offline watched marks
-  }
-
-  // Native shells: relay background-download progress into the manifest and
-  // surface toasts through the event stream; ask for notification permission
-  // once (keep-alive is deliberately download-scoped — never requested here).
-  const bridge = getNativeBridge();
-  if (bridge) {
-    onDownloadProgress((ev) => {
-      if (ev.state === "done") {
-        if (ev.key) markOfflineReady(ev.key);
-        emit({ type: "download-done", key: ev.key || "", title: ev.title || "" });
-      } else if (ev.state === "error") {
-        emit({ type: "download-error", key: ev.key, error: ev.error || "unknown" });
-      }
-    });
-    void requestDownloadNotifications();
-    void reconcilePendingDownloads();
   }
 
   // Register the offline service worker (web offline path).

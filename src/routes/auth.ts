@@ -6,7 +6,6 @@ import * as authsiteSvc from "../services/authsite.js";
 import { logger } from "../logger.js";
 import { db } from "../db.js";
 import * as auth from "../services/auth.js";
-import * as apikeys from "../services/apikeys.js";
 import * as tvpairing from "../services/tvpairing.js";
 import { clientIp } from "../services/netip.js";
 import * as rd from "../services/realdebrid.js";
@@ -395,9 +394,6 @@ authRoutes.post("/reset", wrap(async (req, res) => {
   user.resetToken = undefined;
   user.resetExpires = undefined;
   await db.removeSessionsForUser(user.id); // a reset invalidates every existing session
-  // So does the API key: a reset is account recovery, and whoever held the
-  // account may hold its key too (review finding 108). Only when there is one.
-  if (user.apiKey) await apikeys.rotateApiKey(user);
   await db.save();
   const session = await auth.createSession(user.id, deviceNameFromRequest(req));
   res.setHeader("Set-Cookie", auth.sessionCookie(session, config.sessionTtlDays * 24 * 3600, req.secure));
@@ -603,30 +599,6 @@ accountRoutes.post("/email", wrap(async (req: AuthedRequest, res) => {
   user.email = email || undefined;
   await db.save();
   res.json(publicUser(user));
-}));
-
-// --- Personal API key (Jellyfin plugin / external clients) ------------------
-// Each account has its own key; the Jellyfin plugin uses it so streams play
-// through THIS user's Real-Debrid and library. Only ever returned to the
-// authenticated owner of the key.
-accountRoutes.get("/apikey", wrap(async (req: AuthedRequest, res) => {
-  const user = req.user!;
-  if (user.id === "system") return res.status(400).json({ error: "auth is disabled" });
-  const apiKey = await apikeys.ensureApiKey(user);
-  res.json({
-    apiKey,
-    renzoUrl: config.publicUrl,
-    manifestUrl: config.pluginManifestUrl, // GitHub-hosted plugin repo
-  });
-}));
-
-// Regenerate my key (any client still using the old one stops working).
-accountRoutes.post("/apikey/rotate", wrap(async (req: AuthedRequest, res) => {
-  const user = req.user!;
-  if (user.id === "system") return res.status(400).json({ error: "auth is disabled" });
-  const apiKey = await apikeys.rotateApiKey(user);
-  log.info(`api key rotated: ${user.username}`);
-  res.json({ apiKey });
 }));
 
 // Per-user "on add" defaults (tracking status / auto-download / folder). All

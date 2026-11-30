@@ -2,12 +2,12 @@
 
 // /account/ — per-user settings, every role (Shiori's Account-vs-Settings
 // split: /settings/ is now owner-only app config). Sections are deep-linkable
-// via ?section=<account|credentials|defaults|apikey> (static export ⇒ query
+// via ?section=<account|credentials|defaults|devices> (static export ⇒ query
 // strings, no dynamic segments).
 //
 // Laid out as Shiori's Account page, with Shiori's own SettingsSectionNav.
 
-import { FolderCog, KeyRound, MonitorSmartphone, Plug, UserRound } from "lucide-react";
+import { FolderCog, KeyRound, MonitorSmartphone, UserRound } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import React from "react";
 
@@ -16,7 +16,6 @@ import { SettingsSectionNav } from "@/components/settings/settings-section-nav";
 import { useAuth } from "@/contexts/auth-context";
 
 import { AccountPane } from "./sections/account-pane";
-import { ApiKeyPane } from "./sections/apikey-pane";
 import { CredentialsPane } from "./sections/credentials-pane";
 import { DefaultsPane } from "./sections/defaults-pane";
 import { DevicesPane } from "./sections/devices-pane";
@@ -33,13 +32,11 @@ const SECTIONS: SectionDef[] = [
   { id: "credentials", label: "Required credentials", icon: KeyRound, render: () => <CredentialsPane /> },
   { id: "defaults", label: "Library", icon: FolderCog, render: () => <DefaultsPane /> },
   { id: "devices", label: "Devices", icon: MonitorSmartphone, render: () => <DevicesPane /> },
-  { id: "apikey", label: "API key", icon: Plug, render: () => <ApiKeyPane /> },
 ];
 
 // Old pane names that now live here (see the /settings/ redirect map too).
 const ALIASES: Record<string, string> = {
   security: "account",
-  jellyfin: "apikey",
   sessions: "devices", // paired TVs live in the same list as browser sessions
 };
 

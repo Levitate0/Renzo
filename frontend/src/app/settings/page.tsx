@@ -19,14 +19,12 @@ import { useAuth } from "@/contexts/auth-context";
 import { SmtpPane } from "./smtp-pane";
 
 // Old pane name -> new route (aliases from the old hash router included:
-// security→account, jellyfin→apikey, email→smtp). pane=smtp/email stays here.
+// security→account, email→smtp). pane=smtp/email stays here.
 const REDIRECTS: Record<string, string> = {
   account: "/account/",
   security: "/account/",
   credentials: "/account/?section=credentials",
   defaults: "/account/?section=defaults",
-  apikey: "/account/?section=apikey",
-  jellyfin: "/account/?section=apikey",
   appearance: "/appearance/",
   users: "/users/",
 };

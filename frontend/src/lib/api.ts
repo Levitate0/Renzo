@@ -9,7 +9,7 @@
 // ---------------------------------------------------------------------------
 import { toast } from "sonner";
 
-import { isTv } from "@/lib/native";
+import { isTv } from "@/lib/tv";
 import type {
   DeviceSession,
   ResumeMap,
@@ -39,11 +39,8 @@ export function settingsHref(pane = "credentials"): string {
   switch (pane) {
     case "credentials":
     case "defaults":
-    case "apikey":
     case "devices":
       return `/account/?section=${pane}`;
-    case "jellyfin": // old hash alias
-      return "/account/?section=apikey";
     case "appearance":
       return "/appearance/";
     case "users":

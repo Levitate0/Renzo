@@ -1,6 +1,6 @@
 "use client";
 
-// /account/?section=<account|credentials|defaults|apikey>
+// /account/?section=<account|credentials|defaults|devices>
 // useSearchParams needs a Suspense boundary under static export (CONTRACTS).
 
 import React, { Suspense } from "react";

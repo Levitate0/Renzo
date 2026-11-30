@@ -40,7 +40,7 @@ No Sonarr, Radarr, rclone or mounts: one Node.js process, one container.
 - **Tracker sync** with AniList, MyAnimeList and Kitsu: import, scrobble, status
   and score.
 - **TV pairing** by code, per-device session management, browser offline viewing,
-  optional Jellyfin rescan and a Jellyfin channel plugin.
+  and an optional Jellyfin library rescan.
 
 Renzo is part of an ecosystem with **Renzo Shiori** (manga server) and
 **[Renzo Hub](https://github.com/Levitate0/Renzo-Hub)**, the native client for

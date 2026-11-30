@@ -222,10 +222,6 @@ export function TitleDetailView({ id }: { id: number }) {
           await offline.remove(id, ep);
           toast("Removed offline copy");
         } else {
-          if (!(await offline.ensureDownloadFolder())) {
-            toast("Pick a download folder to save offline");
-            return;
-          }
           toast("Saving for offline…");
           await offline.saveEpisode(id, ep, label);
           toast("Saved — available offline until you reconnect");
@@ -249,10 +245,6 @@ export function TitleDetailView({ id }: { id: number }) {
           ? "Download these episodes to your library first"
           : "Season already saved offline",
       );
-      return;
-    }
-    if (!(await offline.ensureDownloadFolder())) {
-      toast("Pick a download folder to save offline");
       return;
     }
     toast(`Saving ${todo.length} episode${todo.length === 1 ? "" : "s"} offline…`);

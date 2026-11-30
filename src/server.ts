@@ -11,9 +11,7 @@ import { requireAuth, requireStaff, requireOwner, downloadAuth, type AuthedReque
 import * as anilist from "./services/anilist.js";
 import * as captions from "./services/captions.js";
 import { queue, sharedCopy, readSharedSub } from "./services/downloader.js";
-import { jellyfinPluginRoutes } from "./routes/jellyfin.js";
 import { userRoot, mediaHeaders } from "./services/library.js";
-import * as apikeys from "./services/apikeys.js";
 import * as autodl from "./services/autodl.js";
 
 const log = logger("server");
@@ -77,7 +75,10 @@ async function main() {
   // the MAL fallback has to spend AniList requests to resolve a click — during
   // the rate limit that caused the fallback in the first place.
   anilist.primeMalIds(db.titles());
-  await apikeys.ensureAllApiKeys(); // every account gets a per-user API key
+  // The Jellyfin plugin and its per-user API keys were removed: drop stored keys.
+  const keyed = db.users().filter((u) => "apiKey" in u);
+  for (const u of keyed) delete (u as { apiKey?: string }).apiKey;
+  if (keyed.length) await db.save();
   await autodl.migrateAutoFlags();  // legacy title-level auto-flags -> per-user autoTitles
   await queue.resume();
   autodl.start();
@@ -130,8 +131,6 @@ async function main() {
   // have (an older server, a renamed endpoint) wrote HTML into whatever it was
   // expecting, e.g. a .vtt sidecar. The API must always answer as an API.
   app.use("/api", (_req, res) => { res.status(404).json({ error: "not found" }); });
-  // --- Jellyfin plugin API (public; guarded by per-user API keys / stream tokens) ---
-  app.use("/jellyfin", jellyfinPluginRoutes);
 
   // Caption download for native offline savers — accepts a ?dtoken= (downloads
   // only) so Capacitor's downloader can fetch subtitles without the session cookie.
@@ -241,13 +240,10 @@ async function main() {
   app.get("/version", (_req, res) =>
     res.set("Cache-Control", "no-store").set("Access-Control-Allow-Origin", "*").json({ build: BUILD }));
 
-  // --- Web UI: the Next.js static export (frontend/out) is the UI (permanent
-  // cutover, user-approved 2026-08-01). The legacy SPA stays in the image purely
-  // as an emergency escape hatch: set LEGACY_UI=1 to serve it instead.
+  // --- Web UI: the Next.js static export (frontend/out). The legacy SPA in
+  // public/ was removed (review finding 56); without a build the API still runs.
   const nextOut = resolve("frontend/out");
-  const legacyForced = ["1", "true", "yes", "on"].includes((process.env.LEGACY_UI ?? "").toLowerCase());
-  const useNextUi = !legacyForced && existsSync(join(nextOut, "index.html"));
-  if (useNextUi) {
+  if (existsSync(join(nextOut, "index.html"))) {
     // Next bootstraps with inline <script>s; collect their sha256 hashes at boot so
     // CSP stays hash-based (no 'unsafe-inline'). The export is immutable per build,
     // so boot-time hashing is complete.
@@ -279,17 +275,7 @@ async function main() {
     const spaFallback = readFileSync(join(nextOut, "index.html"), "utf8");
     app.get("*", (_req, res) => res.set("Cache-Control", "no-store").type("html").send(spaFallback));
   } else {
-    // Legacy SPA. Cache-bust app.js/styles.css per build so clients never run
-    // stale JS against fresh markup (index.html itself is served no-store).
-    const publicDir = resolve("public");
-    const indexHtml = readFileSync(resolve(publicDir, "index.html"), "utf8")
-      .replace('href="/styles.css"', `href="/styles.css?v=${BUILD}"`)
-      .replace('src="/app.js"', `src="/app.js?v=${BUILD}"`)
-      .replace('src="/tvnav.js"', `src="/tvnav.js?v=${BUILD}"`);
-    const sendIndex = (res: Response) => res.set("Cache-Control", "no-store").type("html").send(indexHtml);
-    app.use(express.static(publicDir, { index: false }));
-    app.get("/", (_req, res) => sendIndex(res));
-    app.get("*", (_req, res) => sendIndex(res));
+    log.warn("web UI: frontend/out has no build; serving the API only");
   }
 
   // A rejection nobody awaited (a `void db.save()` on a full disk, an

@@ -131,7 +131,6 @@ export interface UserRecord {
   allDebridKey?: string;           // per-user AllDebrid API key (alternative debrid)
   debrid?: "realdebrid" | "alldebrid"; // preferred provider when both are connected
   jimakuKey?: string;              // per-user Jimaku API key (anime subtitles)
-  apiKey?: string;                 // per-user API key (Jellyfin plugin / external clients)
   downloadsDenied?: boolean;       // staff can block this user from ALL downloads (streaming still allowed)
   autoStatus?: boolean;            // auto-manage tracking status as you watch (default on; undefined = on)
   ccLang?: string;                 // preferred subtitle/caption language ("en", "ja", … or "off")

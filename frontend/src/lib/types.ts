@@ -87,13 +87,6 @@ export interface DebridSaveResponse extends PublicUser {
   username_ad?: string;
 }
 
-/** GET /api/account/apikey */
-export interface ApiKeyInfo {
-  apiKey: string;
-  renzoUrl: string;
-  manifestUrl: string;
-}
-
 /** POST /api/account/avatar — save `{avatarBase64, contentType}` (png/jpeg/
  *  webp, ≤256KB decoded) or clear with `{avatarBase64: null}`. The returned
  *  base64 is the server's re-encoded copy — patch the auth user with it. */
@@ -525,24 +518,4 @@ export interface SmtpPublic {
   user: string;
   from: string;
   hasPassword: boolean;
-}
-
-// --- Native shell plumbing (window globals from the shipped clients) --------
-
-export interface RenzoServerPlugin {
-  get(): Promise<{ url?: string | null }>;
-  set(opts: { url: string }): Promise<void>;
-  clear(): Promise<void>;
-}
-
-/** Minimal typed view of the native globals the shell needs. The full native
- *  bridge (RenzoSaf / RenzoDownloader / RenzoNative) lives in lib/native.ts
- *  (native-libs phase) — only RenzoServer + the TV flag are needed here. */
-export interface NativeWindow {
-  __RENZO_TV?: boolean;
-  RenzoTV?: { enable(): void; isOn(): boolean; back(): boolean; playPause(): boolean };
-  Capacitor?: {
-    isNativePlatform?: () => boolean;
-    Plugins?: { RenzoServer?: RenzoServerPlugin } & Record<string, unknown>;
-  };
 }
