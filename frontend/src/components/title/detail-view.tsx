@@ -233,6 +233,20 @@ export function TitleDetailView({ id }: { id: number }) {
     [id, offline],
   );
 
+  const deleteDownload = useCallback(
+    async (ep: number) => {
+      if (!window.confirm(`Delete the downloaded file for episode ${ep}? You can still stream it, or download it again.`)) return;
+      try {
+        await api(`/titles/${id}/download/${ep}`, { method: "DELETE" });
+        toast(`Deleted E${ep} download`);
+        void qc.invalidateQueries({ queryKey: ["title", id] });
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [id, qc],
+  );
+
   // Batch: save every downloaded, not-yet-saved episode of the season.
   const saveSeasonOffline = useCallback(async () => {
     if (!d) return;
@@ -351,6 +365,7 @@ export function TitleDetailView({ id }: { id: number }) {
             onSetProgress={(ep) => void setProgress(ep)}
             onDownload={(ep, now) => void downloadEp(ep, now)}
             onToggleOffline={(ep, saved, label) => void toggleOffline(ep, saved, label)}
+            onDeleteDownload={(ep) => void deleteDownload(ep)}
             onSaveSeason={() => void saveSeasonOffline()}
             onDownloadSeason={() => void downloadSeason()}
             settings={showSettings ? <DownloadSettings d={d} /> : undefined}

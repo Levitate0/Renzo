@@ -37,6 +37,8 @@ interface EpisodeGridProps {
   onSetProgress: (ep: number) => void;
   onDownload: (ep: number, now?: boolean) => void;
   onToggleOffline: (ep: number, saved: boolean, label: string) => void;
+  /** Delete this account's downloaded file for the episode (review finding 46). */
+  onDeleteDownload: (ep: number) => void;
   onSaveSeason: () => void;
   onDownloadSeason: () => void;
   /** The series' download settings, pushed right on the chip row. */
@@ -89,6 +91,7 @@ export function EpisodeGrid({
   onSetProgress,
   onDownload,
   onToggleOffline,
+  onDeleteDownload,
   onSaveSeason,
   onDownloadSeason,
   settings,
@@ -275,6 +278,17 @@ export function EpisodeGrid({
                         }}
                       >
                         {saved ? "Remove offline copy" : "Save offline"}
+                      </button>
+                    )}
+                    {ep.hasFile && !offline && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onDeleteDownload(ep.number);
+                        }}
+                      >
+                        Delete download
                       </button>
                     )}
                   </div>

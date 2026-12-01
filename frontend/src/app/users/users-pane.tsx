@@ -100,7 +100,7 @@ export function UsersPane() {
   };
 
   const removeUser = async (u: PublicUser) => {
-    if (!window.confirm(`Remove user "${u.username}"? Their library and lists are deleted.`)) return;
+    if (!window.confirm(`Remove user "${u.username}"? Their library, lists and downloaded videos are deleted.`)) return;
     try {
       await api(`/users/${u.id}`, { method: "DELETE" });
       toast("User removed");

@@ -13,6 +13,8 @@ import * as ad from "../services/alldebrid.js";
 import * as mailer from "../services/mailer.js";
 import { isTrackStatus } from "../services/tracker.js";
 import { jimakuKeyValid } from "../services/captions.js";
+import * as library from "../services/library.js";
+import { rm } from "node:fs/promises";
 import type { AuthedRequest } from "../services/auth.js";
 import type { Role, InviteRecord, SmtpSettings, ThemeSettings, AddDefaults } from "../types.js";
 
@@ -827,6 +829,12 @@ userAdminRoutes.delete("/:id", wrap(async (req: AuthedRequest, res) => {
   // Managers may only remove plain users.
   if (actor.role !== "owner" && target.role !== "user") return res.status(403).json({ error: "managers can only remove users" });
   await db.removeUser(target.id);
+  // Their downloaded videos go with them: nothing else could ever reach or
+  // delete those files again (review finding 46).
+  const root = library.userRoot(target.id);
+  if (/^[\w-]+$/.test(target.id)) {
+    await rm(root, { recursive: true, force: true }).catch((e) => log.warn("user files", target.id, String(e)));
+  }
   log.info(`user removed: ${target.username} by ${actor.username}`);
   res.json({ ok: true });
 }));

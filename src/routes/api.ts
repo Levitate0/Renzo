@@ -15,7 +15,7 @@ import * as captions from "../services/captions.js";
 import * as library from "../services/library.js";
 import * as watch from "../services/watch.js";
 import * as mal from "../services/mal.js";
-import { queue, resolveStream, getOrCreateTitle, downloadSeason, availableEpisodes, episodeTotal, refreshTitle, requireToken, userDownloadedCount, peekUserEp, sharedCopy, readSharedSub, userFolders, folderOf, DEFAULT_FOLDER, providerFor, listProviders, upNextFor, watchedEp, setWatched, invalidateStream, validEpisode, episodeInRange } from "../services/downloader.js";
+import { queue, resolveStream, getOrCreateTitle, downloadSeason, availableEpisodes, episodeTotal, refreshTitle, requireToken, userDownloadedCount, peekUserEp, sharedCopy, readSharedSub, userFolders, folderOf, DEFAULT_FOLDER, providerFor, listProviders, upNextFor, watchedEp, setWatched, invalidateStream, validEpisode, episodeInRange, deleteUserDownloads } from "../services/downloader.js";
 import type { ResolvedStream } from "../services/downloader.js";
 import * as previews from "../services/previews.js";
 import { airDatesFor } from "../services/airdates.js";
@@ -287,6 +287,10 @@ async function syncWatchStatus(t: Title, user: UserRecord): Promise<void> {
   const total = t.type === "movie" ? 1 : (t.episodeCount ?? availableEpisodes(t));
   const watched = watchedEp(user, t.id);
   if (finished && total > 0 && watched >= total) {
+    // Already completed everywhere (a rewatch): writing it again is noise at best.
+    const now = await tracker.getTracking(t, user).catch(() => ({} as tracker.Tracking));
+    const entries = [now.anilist, now.mal, now.kitsu].filter((e) => e !== undefined);
+    if (entries.length > 0 && entries.every((e) => e?.status === "completed")) return;
     await tracker.setTracking(t, user, { status: "completed" }).catch((e) => log.warn("dyn-status", t.id, String(e)));
   }
 }
@@ -938,6 +942,16 @@ api.post("/titles/:id/download/:ep", wrap(async (req, res) => {
   // flag was ignored, so it was the same as "Download" (review finding 67).
   if (req.query.priority === "1" || req.query.priority === "true") queue.prioritize(job.id);
   res.json(job);
+}));
+
+// --- Delete my downloaded file(s): one episode, or the whole title ---------
+api.delete("/titles/:id/download/:ep", wrap(async (req, res) => {
+  const ep = Number(req.params.ep);
+  if (!Number.isInteger(ep) || ep < 1) return res.status(400).json({ error: "invalid episode number" });
+  res.json({ removed: await deleteUserDownloads(req.user!, Number(req.params.id), ep) });
+}));
+api.delete("/titles/:id/downloads", wrap(async (req, res) => {
+  res.json({ removed: await deleteUserDownloads(req.user!, Number(req.params.id)) });
 }));
 
 // --- Season grab: queue every missing aired episode ------------------------

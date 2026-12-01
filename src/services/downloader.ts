@@ -866,3 +866,29 @@ function activeJobFor(anilistId: number, episode: number, userId: string): Downl
       ["queued", "searching", "downloading"].includes(j.status),
   );
 }
+
+/**
+ * Delete this user's own downloaded file(s) for a title — one episode, or all
+ * of them — with their subtitle sidecars, and forget the download (review
+ * finding 46). Only finished downloads: a running job keeps its record. Other
+ * accounts are untouched; a household copy they streamed from is looked up
+ * again on each request, so they simply fall back to streaming.
+ */
+export async function deleteUserDownloads(user: UserRecord, titleId: number, episode?: number): Promise<number> {
+  const root = library.userRoot(user.id);
+  let removed = 0;
+  for (const [k, ep] of Object.entries(user.eps ?? {})) {
+    if (!k.startsWith(`${titleId}:`) || (episode != null && ep.number !== episode)) continue;
+    if (ep.status !== "downloaded") continue;
+    for (const rel of [ep.filePath, ...(ep.subs ?? []).map((s) => s.file)]) {
+      if (!rel) continue;
+      const abs = library.userAbs(user.id, rel);
+      if (!abs.startsWith(root + "/")) continue; // containment guard
+      await fs.unlink(abs).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+    }
+    delete user.eps![k];
+    removed++;
+  }
+  if (removed) await db.save();
+  return removed;
+}

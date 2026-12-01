@@ -13,7 +13,7 @@ process.env.AUTH_DISABLED = "false";
 
 const { db } = await import("../src/db.js");
 const auth = await import("../src/services/auth.js");
-const { queue } = await import("../src/services/downloader.js");
+const { queue, deleteUserDownloads } = await import("../src/services/downloader.js");
 const { newSeasonProbes } = await import("../src/routes/api.js");
 import type { Title, UserRecord } from "../src/types.js";
 
@@ -69,4 +69,24 @@ test("Updates walks the newest library entries, one per series (review finding 8
   assert.equal(probes[0], 30);
   assert.ok(!probes.includes(29) && !probes.includes(28), "one chain walk per franchise");
   assert.ok(probes.includes(27) && probes.includes(9) && !probes.includes(8));
+});
+
+test("deleting a download removes only that user's finished files (review finding 46)", async () => {
+  const { mkdirSync, writeFileSync: w, existsSync: ex } = await import("node:fs");
+  const lib = await import("../src/services/library.js");
+  const root = lib.userRoot("u46");
+  mkdirSync(join(root, "Library/Show"), { recursive: true });
+  for (const f of ["e1.mkv", "e1.en.vtt", "e2.mkv"]) w(join(root, "Library/Show", f), "x");
+  const now = new Date().toISOString();
+  const user = { id: "u46", eps: {
+    "9:1": { number: 1, status: "downloaded", filePath: "Library/Show/e1.mkv", subs: [{ file: "Library/Show/e1.en.vtt", lang: "en", label: "English" }], updatedAt: now },
+    "9:2": { number: 2, status: "downloaded", filePath: "Library/Show/e2.mkv", updatedAt: now },
+    "9:3": { number: 3, status: "downloading", updatedAt: now },
+    "8:1": { number: 1, status: "downloaded", filePath: "../../escape.mkv", updatedAt: now },
+  } } as unknown as UserRecord;
+  assert.equal(await deleteUserDownloads(user, 9, 1), 1);
+  assert.ok(!ex(join(root, "Library/Show/e1.mkv")) && !ex(join(root, "Library/Show/e1.en.vtt")));
+  assert.ok(ex(join(root, "Library/Show/e2.mkv")));
+  assert.equal(await deleteUserDownloads(user, 9), 1, "the running job is left alone");
+  assert.deepEqual(Object.keys(user.eps!).sort(), ["8:1", "9:3"]);
 });

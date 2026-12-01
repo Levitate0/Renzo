@@ -201,12 +201,16 @@ export async function importAniList(user?: UserRecord): Promise<{ imported: numb
   return { imported, watchingIds };
 }
 
-async function anilistScrobble(token: string, mediaId: number, progress: number): Promise<void> {
+async function anilistScrobble(token: string, mediaId: number, progress: number, how: "progress" | "watching"): Promise<void> {
   await aniGql(
     token,
-    `mutation ($mediaId: Int, $progress: Int) {
-       SaveMediaListEntry(mediaId: $mediaId, progress: $progress, status: CURRENT) { id progress }
-     }`,
+    how === "watching"
+      ? `mutation ($mediaId: Int, $progress: Int) {
+           SaveMediaListEntry(mediaId: $mediaId, progress: $progress, status: CURRENT) { id progress }
+         }`
+      : `mutation ($mediaId: Int, $progress: Int) {
+           SaveMediaListEntry(mediaId: $mediaId, progress: $progress) { id progress }
+         }`,
     { mediaId, progress },
   );
 }
@@ -246,28 +250,46 @@ export async function importMal(user?: UserRecord): Promise<{ imported: number }
   return { imported };
 }
 
-async function malScrobble(token: string, malId: number, episode: number): Promise<void> {
+async function malScrobble(token: string, malId: number, episode: number, how: "progress" | "watching"): Promise<void> {
+  const body = new URLSearchParams({ num_watched_episodes: String(episode) });
+  if (how === "watching") body.set("status", "watching");
   await fetch(`${MAL}/anime/${malId}/my_list_status`, {
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${token}`,
       "content-type": "application/x-www-form-urlencoded",
     },
-    body: new URLSearchParams({ num_watched_episodes: String(episode), status: "watching" }).toString(),
+    body: body.toString(),
   });
 }
 
 // ---------------------------------------------------------------------------
 // Unified per-user operations
 // ---------------------------------------------------------------------------
+/**
+ * What a watched episode may change on a tracker entry already in this state:
+ * a completed show being rewatched stays completed (review finding 40), a
+ * rewatch keeps its status, anything else becomes "watching". Unknown (the
+ * read failed, or no entry yet) counts as not completed.
+ */
+export function scrobbleAction(current: TrackStatus | null | undefined): "skip" | "progress" | "watching" {
+  if (current === "completed") return "skip";
+  if (current === "rewatching") return "progress";
+  return "watching";
+}
+
 export async function scrobble(title: Title, episode: number, user?: UserRecord): Promise<void> {
   const jobs: Promise<void>[] = [];
   const [aniToken, malToken] = await Promise.all([anilistTokenFor(user), malTokenFor(user)]);
-  if (aniToken) {
-    jobs.push(anilistScrobble(aniToken, title.id, episode).catch((e) => log.warn("anilist scrobble", String(e))));
+  if (!aniToken && !(malToken && title.malId)) return;
+  const now = await getTracking(title, user);
+  const ani = scrobbleAction(now.anilist?.status);
+  if (aniToken && ani !== "skip") {
+    jobs.push(anilistScrobble(aniToken, title.id, episode, ani).catch((e) => log.warn("anilist scrobble", String(e))));
   }
-  if (malToken && title.malId) {
-    jobs.push(malScrobble(malToken, title.malId, episode).catch((e) => log.warn("mal scrobble", String(e))));
+  const mal = scrobbleAction(now.mal?.status);
+  if (malToken && title.malId && mal !== "skip") {
+    jobs.push(malScrobble(malToken, title.malId, episode, mal).catch((e) => log.warn("mal scrobble", String(e))));
   }
   await Promise.allSettled(jobs);
 }
