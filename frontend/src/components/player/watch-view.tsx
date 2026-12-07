@@ -927,6 +927,16 @@ export function WatchView() {
     return () => document.removeEventListener("keydown", onKey);
   }, [toggle, enterVideoFullscreen]);
 
+  // Touch double-tap seek (see the <video> onClick) and its fading badge.
+  const tapRef = useRef<{ type: string; at: number; timer?: number }>({ type: "", at: 0 });
+  const [tapSeek, setTapSeek] = useState<{ forward: boolean; n: number } | null>(null);
+  useEffect(() => {
+    if (!tapSeek) return;
+    const t = window.setTimeout(() => setTapSeek(null), 700);
+    return () => window.clearTimeout(t);
+  }, [tapSeek]);
+  useEffect(() => () => window.clearTimeout(tapRef.current.timer), []);
+
   // --- actions --------------------------------------------------------------
   const goBack = useCallback(() => {
     const tid = watchRef.current?.titleId;
@@ -1081,8 +1091,37 @@ export function WatchView() {
               autoPlay
               playsInline
               className="block h-full w-full bg-black object-contain"
-              onClick={toggle}
+              onPointerDown={(e) => { tapRef.current.type = e.pointerType; }}
+              onClick={(e) => {
+                // Touch: double tap seeks 10s (left half back, right half
+                // forward), so a single tap waits out the double-tap window.
+                const tap = tapRef.current;
+                if (tap.type !== "touch") return toggle();
+                const now = Date.now();
+                if (now - tap.at < 300) {
+                  window.clearTimeout(tap.timer);
+                  tap.at = 0;
+                  const v = videoRef.current;
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const forward = e.clientX > r.left + r.width / 2;
+                  if (v) v.currentTime = Math.max(0, Math.min(v.duration || 1e9, v.currentTime + (forward ? 10 : -10)));
+                  setTapSeek((p) => ({ forward, n: (p?.n ?? 0) + 1 }));
+                  return;
+                }
+                tap.at = now;
+                tap.timer = window.setTimeout(toggle, 300);
+              }}
             />
+            {tapSeek && (
+              <div
+                className={cn(
+                  "pointer-events-none absolute top-1/2 z-[3] -translate-y-1/2 rounded-full bg-black/60 px-4 py-2.5 text-base font-semibold text-white",
+                  tapSeek.forward ? "right-14" : "left-14",
+                )}
+              >
+                {tapSeek.forward ? "+10s ››" : "‹‹ −10s"}
+              </div>
+            )}
             <div id="ccBox" ref={ccBoxRef} className="cc-box" />
             <PlayerControls
               videoRef={videoRef}

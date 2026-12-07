@@ -15,7 +15,7 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
             // Never retry a dead session: the retry only 401s again, and each
             // one re-fires the forced-logout event behind the login gate.
             retry: (count, err) =>
-              !(err instanceof ApiError && err.status === 401) && count < 1,
+              !(err instanceof ApiError && (err.status === 401 || err.status === 503)) && count < 1,
           },
         },
       }),

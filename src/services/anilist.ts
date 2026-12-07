@@ -87,40 +87,63 @@ const inFlight = new Map<string, Promise<unknown>>();
 // occasionally 5xx. Retry with backoff so a burst of requests — e.g. walking a
 // season chain while the discovery rows also load — doesn't fail a hop and leave
 // the chain incomplete.
-// A token bucket in FRONT of the request, so the server self-limits instead of
-// discovering the limit by being told. AniList allows 30/min; refilling one
-// slot every 2.2s averages ~27/min, leaving headroom for the burst capacity
-// below. Everything that talks to AniList goes through here — including the
-// authenticated tracker calls, which previously had their own fetch and so
-// spent quota this limiter could not see.
-const BUCKET_CAPACITY = 30;
-const BUCKET_REFILL_MS = 2_200;
-let bucket = BUCKET_CAPACITY;
-let bucketLastRefill = Date.now();
+// A sliding window in FRONT of the request, so the server self-limits instead
+// of discovering the limit by being told. AniList allows 30 per rolling minute
+// (X-RateLimit-Limit: 30). This used to be a token bucket with a burst of 30
+// that also refilled ~27/min, so a cold Updates feed or season walk could send
+// ~57 in its first minute: real 429s, after which every search (typing) failed
+// with "rate-limiting" for 30-60s. Now: never more than WINDOW_MAX sends in any
+// 60s, and the last INTERACTIVE_RESERVE of them are kept for searches so
+// background walks can never leave typing without a slot. Everything that
+// talks to AniList goes through here, including the authenticated tracker.
+const WINDOW_MS = 60_000;
+const WINDOW_MAX = 28; // 2 spare for clock skew between our window and theirs
+const INTERACTIVE_RESERVE = 4;
+const sent: number[] = []; // send times inside the current window, oldest first
+// AniList's own count, from X-RateLimit-Remaining: the quota is per IP, so
+// anything else on this host using AniList (Shiori's tracker) spends it too.
+let upstreamRemaining = WINDOW_MAX;
+let upstreamSeenAt = 0;
 
-function refillBucket(): void {
-  const gained = Math.floor((Date.now() - bucketLastRefill) / BUCKET_REFILL_MS);
-  if (gained > 0) {
-    bucket = Math.min(BUCKET_CAPACITY, bucket + gained);
-    bucketLastRefill += gained * BUCKET_REFILL_MS;
+/** Slots this caller may use right now (interactive callers get the reserve). */
+function freeSlots(interactive: boolean, now: number): number {
+  while (sent.length && now - sent[0] >= WINDOW_MS) sent.shift();
+  let free = WINDOW_MAX - sent.length;
+  // Trust AniList's lower count for the rest of the minute it was reported in.
+  if (now - upstreamSeenAt < WINDOW_MS) free = Math.min(free, upstreamRemaining - 2);
+  return interactive ? free : free - INTERACTIVE_RESERVE;
+}
+
+// Single-threaded: the check and the push happen in one tick, so several
+// waiters cannot take the same slot; the losers simply loop again.
+async function acquireSlot(interactive: boolean): Promise<void> {
+  for (;;) {
+    const now = Date.now();
+    if (freeSlots(interactive, now) > 0) {
+      sent.push(now);
+      if (now - upstreamSeenAt < WINDOW_MS) upstreamRemaining--;
+      return;
+    }
+    // Wait for the oldest send to leave the window (or AniList's count to lapse).
+    const nextFree = Math.min(
+      sent.length ? sent[0] + WINDOW_MS : Infinity,
+      upstreamSeenAt ? upstreamSeenAt + WINDOW_MS : Infinity,
+    );
+    await sleep(Math.max(50, Math.min(nextFree - now, 5_000)));
   }
 }
 
-// Single-threaded: the check and the decrement happen in one tick, so several
-// waiters cannot take the same slot — the losers simply loop again.
-async function acquireSlot(): Promise<void> {
-  for (;;) {
-    refillBucket();
-    if (bucket > 0) { bucket--; return; }
-    const untilNext = BUCKET_REFILL_MS - ((Date.now() - bucketLastRefill) % BUCKET_REFILL_MS);
-    await sleep(Math.max(50, untilNext));
-  }
+/** Test hook: empty the window. */
+export function _resetLimiterForTests(): void {
+  sent.length = 0;
+  upstreamSeenAt = 0;
+  upstreamRemaining = WINDOW_MAX;
 }
 
 // ---------------------------------------------------------------------------
 // Per-user share of the budget
 // ---------------------------------------------------------------------------
-// The bucket above is the WHOLE server's AniList quota, and every account
+// The window above is the WHOLE server's AniList quota, and every account
 // draws on it: one invited user typing random searches or walking uncached
 // ids could hold everyone else (the auto-downloader included) at 503 for as
 // long as they liked. So each request is tagged with its user (asUser, set by
@@ -225,6 +248,7 @@ async function gql<T>(
   variables: Record<string, unknown>,
   attempt = 0,
   token?: string,
+  interactive = false,
 ): Promise<T> {
   // attempt 0 is the entry hop: it refuses spent quota and coalesces. The
   // checks belong HERE and not on retries — a retry has already slept out the
@@ -239,12 +263,12 @@ async function gql<T>(
     const running = inFlight.get(key) as Promise<T> | undefined;
     if (running) return running;
     chargeCaller(); // throws AniListRateLimited when this user's share is spent
-    const p = gql<T>(query, variables, 1, token).finally(() => inFlight.delete(key));
+    const p = gql<T>(query, variables, 1, token, interactive).finally(() => inFlight.delete(key));
     inFlight.set(key, p);
     return p;
   }
 
-  await acquireSlot();
+  await acquireSlot(interactive);
   const res = await fetch(ENDPOINT, {
     method: "POST",
     headers: {
@@ -254,6 +278,11 @@ async function gql<T>(
     },
     body: JSON.stringify({ query, variables }),
   });
+  const remaining = Number(res.headers.get("x-ratelimit-remaining"));
+  if (res.headers.has("x-ratelimit-remaining") && Number.isFinite(remaining)) {
+    upstreamRemaining = remaining;
+    upstreamSeenAt = Date.now();
+  }
   if (res.status === 429) {
     await res.text().catch(() => {}); // drain the body so the socket can be reused
     // Believe Retry-After. AniList means it: retrying earlier is a wasted
@@ -268,7 +297,7 @@ async function gql<T>(
     if (waitMs > MAX_RETRY_WAIT_MS) throw new AniListRateLimited(Math.ceil(waitMs / 1000));
     await sleep(waitMs);
     rateLimitedUntil = 0; // we waited it out; the window is open again
-    return gql<T>(query, variables, attempt + 1, token);
+    return gql<T>(query, variables, attempt + 1, token, interactive);
   }
   if (res.status >= 500 && attempt < 4) {
     // A 5xx is a different failure: short backoff, it isn't a quota problem.
@@ -276,7 +305,7 @@ async function gql<T>(
     const wait = Math.min(attempt * 800, 4000);
     log.warn(`AniList ${res.status}, retry ${attempt}/4 in ${wait}ms`);
     await sleep(wait);
-    return gql<T>(query, variables, attempt + 1, token);
+    return gql<T>(query, variables, attempt + 1, token, interactive);
   }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
@@ -290,7 +319,7 @@ async function gql<T>(
 /**
  * Authenticated AniList call, for the tracker. Routed through the same [gql]
  * so it shares the rate-limit backoff, the retry policy, the coalescing and
- * the token bucket — it used to have its own fetch, which meant a 429 there
+ * the sliding window — it used to have its own fetch, which meant a 429 there
  * never registered as a rate limit and its requests were invisible to every
  * budget decision made here.
  */
@@ -398,7 +427,7 @@ export async function searchAnime(rawSearch: string, type?: MediaType): Promise<
     }`;
   const vars: Record<string, unknown> = { search };
   if (formats) vars.formats = formats;
-  const data = await gql<{ Page: { media: AniListMedia[] } }>(query, vars);
+  const data = await gql<{ Page: { media: AniListMedia[] } }>(query, vars, 0, undefined, true);
   for (const m of data.Page.media) if (m.idMal) rememberMalId(m.idMal, m.id);
   const q = search.trim().toLowerCase();
   // Cache the RANKED result, not the raw page: ranking is deterministic for a
