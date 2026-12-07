@@ -71,6 +71,12 @@ function wrap(fn: (req: AuthedRequest, res: Response) => Promise<unknown>) {
   };
 }
 
+// A page someone is waiting on: its AniList calls use the interactive reserve
+// instead of queueing behind feed walks (anilist.asInteractive).
+function wrapInteractive(fn: (req: AuthedRequest, res: Response) => Promise<unknown>) {
+  return wrap((req, res) => anilist.asInteractive(() => fn(req, res)));
+}
+
 // --- DTO mappers -----------------------------------------------------------
 // Adult-content categories for the on-page filter chips (hentai / ecchi / erotica).
 // Derived from the FULL genre list + AniList's isAdult flag (must run before any
@@ -708,7 +714,7 @@ api.delete("/library/:id", wrap(async (req, res) => {
 const titleRefreshedAt = new Map<number, number>();
 const TITLE_REFRESH_MS = 6 * 3600_000;
 
-api.get("/titles/:id", wrap(async (req, res) => {
+api.get("/titles/:id", wrapInteractive(async (req, res) => {
   let t = await getOrCreateTitle(Number(req.params.id));
   // A show still airing was fixed at what AniList said when it was first
   // opened: one opened in week 3 still said 3 episodes in week 8, and the
@@ -782,7 +788,7 @@ api.post("/titles/:id/provider", wrap(async (req, res) => {
 }));
 
 // --- Playback: instant stream (RD, mandatory) or local file ----------------
-api.get("/titles/:id/play/:ep", wrap(async (req, res) => {
+api.get("/titles/:id/play/:ep", wrapInteractive(async (req, res) => {
   const id = Number(req.params.id);
   const ep = Math.max(1, Number(req.params.ep) || 1);
   const resolved = await resolveStream(id, ep, req.user!);

@@ -98,30 +98,48 @@ const inFlight = new Map<string, Promise<unknown>>();
 // talks to AniList goes through here, including the authenticated tracker.
 const WINDOW_MS = 60_000;
 const WINDOW_MAX = 28; // 2 spare for clock skew between our window and theirs
-const INTERACTIVE_RESERVE = 4;
+// Kept for what a person is waiting on (search, opening a title, pressing
+// play): the Updates feed walks ~30 season chains per load and used to queue
+// a title click behind all of them.
+const INTERACTIVE_RESERVE = 8;
+// A request-tagged background wait (feed walks) gives up after this, so a
+// cold feed fails part-way (it is retried next load) instead of building a
+// minutes-long queue. Untagged jobs (auto-downloader) and debt-mode imports
+// still wait, as they always did.
+const MAX_BACKGROUND_WAIT_MS = 8_000;
 const sent: number[] = []; // send times inside the current window, oldest first
 // AniList's own count, from X-RateLimit-Remaining: the quota is per IP, so
 // anything else on this host using AniList (Shiori's tracker) spends it too.
+// Requests still in flight when that count was reported are not in it yet.
 let upstreamRemaining = WINDOW_MAX;
 let upstreamSeenAt = 0;
+let inFlightCount = 0;
+const priority = new AsyncLocalStorage<boolean>();
+
+/** Run `fn` (and its async continuations) with the interactive reserve. */
+export function asInteractive<T>(fn: () => T): T {
+  return priority.run(true, fn);
+}
 
 /** Slots this caller may use right now (interactive callers get the reserve). */
 function freeSlots(interactive: boolean, now: number): number {
   while (sent.length && now - sent[0] >= WINDOW_MS) sent.shift();
   let free = WINDOW_MAX - sent.length;
-  // Trust AniList's lower count for the rest of the minute it was reported in.
-  if (now - upstreamSeenAt < WINDOW_MS) free = Math.min(free, upstreamRemaining - 2);
+  if (now - upstreamSeenAt < WINDOW_MS) free = Math.min(free, upstreamRemaining - inFlightCount - 2);
   return interactive ? free : free - INTERACTIVE_RESERVE;
 }
 
 // Single-threaded: the check and the push happen in one tick, so several
 // waiters cannot take the same slot; the losers simply loop again.
 async function acquireSlot(interactive: boolean): Promise<void> {
+  const who = caller.getStore();
+  const bounded = !interactive && !!who && !who.debt;
+  const started = Date.now();
   for (;;) {
     const now = Date.now();
     if (freeSlots(interactive, now) > 0) {
       sent.push(now);
-      if (now - upstreamSeenAt < WINDOW_MS) upstreamRemaining--;
+      inFlightCount++;
       return;
     }
     // Wait for the oldest send to leave the window (or AniList's count to lapse).
@@ -129,6 +147,9 @@ async function acquireSlot(interactive: boolean): Promise<void> {
       sent.length ? sent[0] + WINDOW_MS : Infinity,
       upstreamSeenAt ? upstreamSeenAt + WINDOW_MS : Infinity,
     );
+    if (bounded && nextFree - started > MAX_BACKGROUND_WAIT_MS) {
+      throw new AniListRateLimited(Math.max(1, Math.ceil((nextFree - now) / 1000)));
+    }
     await sleep(Math.max(50, Math.min(nextFree - now, 5_000)));
   }
 }
@@ -136,6 +157,7 @@ async function acquireSlot(interactive: boolean): Promise<void> {
 /** Test hook: empty the window. */
 export function _resetLimiterForTests(): void {
   sent.length = 0;
+  inFlightCount = 0;
   upstreamSeenAt = 0;
   upstreamRemaining = WINDOW_MAX;
 }
@@ -268,16 +290,21 @@ async function gql<T>(
     return p;
   }
 
-  await acquireSlot(interactive);
-  const res = await fetch(ENDPOINT, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  await acquireSlot(interactive || priority.getStore() === true);
+  let res: Response;
+  try {
+    res = await fetch(ENDPOINT, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+  } finally {
+    inFlightCount--;
+  }
   const remaining = Number(res.headers.get("x-ratelimit-remaining"));
   if (res.headers.has("x-ratelimit-remaining") && Number.isFinite(remaining)) {
     upstreamRemaining = remaining;
