@@ -28,6 +28,7 @@ import { RibbonSlot } from "@/components/shell/ribbon";
 import { useAuth } from "@/contexts/auth-context";
 import { useSearch } from "@/contexts/search-context";
 import { api, ApiError } from "@/lib/api";
+import { searchCards } from "@/lib/search";
 import type { CardItem, TitleDetail } from "@/lib/types";
 
 type CatKey = "trending" | "recommended" | "newSeason";
@@ -86,8 +87,7 @@ function DiscoverView() {
   const q = debouncedQuery.trim();
   const search = useQuery({
     queryKey: ["discover-search", q, searchType],
-    queryFn: () =>
-      api<CardItem[]>(`/discover/search?q=${encodeURIComponent(q)}&type=${searchType}`),
+    queryFn: () => searchCards(q, searchType),
     enabled: !!user && active,
   });
 

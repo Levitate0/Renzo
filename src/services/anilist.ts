@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { logger } from "../logger.js";
 import type { MediaType, Title } from "../types.js";
 
@@ -115,6 +116,12 @@ let upstreamRemaining = WINDOW_MAX;
 let upstreamSeenAt = 0;
 let inFlightCount = 0;
 const priority = new AsyncLocalStorage<boolean>();
+// AniList also has a burst limiter: a minute's quota sent in one go is refused
+// even under 30/min (the 18:39 429 on 2026-12-07). One send per 400ms spreads
+// a page's handful of lookups over a second or two.
+const MIN_GAP_DEFAULT_MS = 400;
+let MIN_GAP_MS = MIN_GAP_DEFAULT_MS;
+let lastSendAt = 0;
 
 /** Run `fn` (and its async continuations) with the interactive reserve. */
 export function asInteractive<T>(fn: () => T): T {
@@ -137,8 +144,11 @@ async function acquireSlot(interactive: boolean): Promise<void> {
   const started = Date.now();
   for (;;) {
     const now = Date.now();
+    const gap = lastSendAt + MIN_GAP_MS - now;
+    if (gap > 0) { await sleep(gap); continue; }
     if (freeSlots(interactive, now) > 0) {
       sent.push(now);
+      lastSendAt = now;
       inFlightCount++;
       return;
     }
@@ -154,10 +164,12 @@ async function acquireSlot(interactive: boolean): Promise<void> {
   }
 }
 
-/** Test hook: empty the window. */
-export function _resetLimiterForTests(): void {
+/** Test hook: empty the window (and set the send gap, default as in production). */
+export function _resetLimiterForTests(gapMs = MIN_GAP_DEFAULT_MS): void {
+  MIN_GAP_MS = gapMs;
   sent.length = 0;
   inFlightCount = 0;
+  lastSendAt = 0;
   upstreamSeenAt = 0;
   upstreamRemaining = WINDOW_MAX;
 }
@@ -426,15 +438,13 @@ function lruSet<K, V>(m: Map<K, V>, k: K, v: V, max: number): void {
   m.set(k, v);
 }
 
-export async function searchAnime(rawSearch: string, type?: MediaType): Promise<AniListMedia[]> {
+/**
+ * The search request itself. Also handed to clients (GET /discover/search-query)
+ * so a browser or the Hub can ask AniList directly, on its own IP's quota,
+ * with exactly the query the server would send.
+ */
+export function searchRequest(rawSearch: string, type?: MediaType): { query: string; variables: Record<string, unknown> } {
   const search = rawSearch.slice(0, SEARCH_MAX_LEN);
-  const cacheKey = `${search.trim().toLowerCase()}|${type ?? "all"}`;
-  const cached = searchCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < SEARCH_TTL) {
-    lruSet(searchCache, cacheKey, cached, SEARCH_CACHE_MAX);
-    return cached.data;
-  }
-  if (cached) searchCache.delete(cacheKey);
   const formats =
     type === "movie" ? ["MOVIE"] : type === "series" ? ["TV", "TV_SHORT", "ONA", "OVA", "SPECIAL"] : null;
   // AniList returns HTTP 500 on an explicit `format_in: null`, so only declare and
@@ -452,21 +462,38 @@ export async function searchAnime(rawSearch: string, type?: MediaType): Promise<
         }
       }
     }`;
-  const vars: Record<string, unknown> = { search };
-  if (formats) vars.formats = formats;
-  const data = await gql<{ Page: { media: AniListMedia[] } }>(query, vars, 0, undefined, true);
+  const variables: Record<string, unknown> = { search };
+  if (formats) variables.formats = formats;
+  return { query, variables };
+}
+
+/** Rank a search page locally and keep the top 30. Deterministic per query. */
+export function rankSearch(media: AniListMedia[], rawSearch: string): AniListMedia[] {
+  const q = rawSearch.slice(0, SEARCH_MAX_LEN).trim().toLowerCase();
+  if (!q) return media.slice(0, 30);
+  // Stable sort: substring hits first, AniList's own ordering breaks ties.
+  return media
+    .map((m, i) => ({ m, i, s: matchScore(m, q) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.m)
+    .slice(0, 30);
+}
+
+export async function searchAnime(rawSearch: string, type?: MediaType): Promise<AniListMedia[]> {
+  const search = rawSearch.slice(0, SEARCH_MAX_LEN);
+  const cacheKey = `${search.trim().toLowerCase()}|${type ?? "all"}`;
+  const cached = searchCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < SEARCH_TTL) {
+    lruSet(searchCache, cacheKey, cached, SEARCH_CACHE_MAX);
+    return cached.data;
+  }
+  if (cached) searchCache.delete(cacheKey);
+  const { query, variables } = searchRequest(search, type);
+  const data = await gql<{ Page: { media: AniListMedia[] } }>(query, variables, 0, undefined, true);
   for (const m of data.Page.media) if (m.idMal) rememberMalId(m.idMal, m.id);
-  const q = search.trim().toLowerCase();
   // Cache the RANKED result, not the raw page: ranking is deterministic for a
   // given query, so there is nothing to gain by re-running it.
-  const ranked = !q
-    ? data.Page.media.slice(0, 30)
-    // Stable sort: substring hits first, AniList's own ordering breaks ties.
-    : data.Page.media
-        .map((m, i) => ({ m, i, s: matchScore(m, q) }))
-        .sort((a, b) => b.s - a.s || a.i - b.i)
-        .map((x) => x.m)
-        .slice(0, 30);
+  const ranked = rankSearch(data.Page.media, search);
   if (ranked.length) lruSet(searchCache, cacheKey, { at: Date.now(), data: ranked }, SEARCH_CACHE_MAX);
   return ranked;
 }
@@ -499,7 +526,7 @@ async function cachedList(key: string, fetcher: () => Promise<AniListMedia[]>): 
   const hit = listCache.get(key);
   if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.data;
   const data = await fetcher();
-  if (data.length) listCache.set(key, { at: Date.now(), data });
+  if (data.length) { listCache.set(key, { at: Date.now(), data }); cacheDirty = true; }
   return data;
 }
 
@@ -590,6 +617,7 @@ export async function getById(id: number): Promise<AniListMedia | null> {
     const data = await gql<{ Media: AniListMedia }>(query, { id });
     if (data.Media) {
       byIdCache.set(id, { at: Date.now(), data: data.Media });
+      cacheDirty = true;
       if (data.Media.idMal) rememberMalId(data.Media.idMal, data.Media.id);
     }
     return data.Media;
@@ -693,7 +721,10 @@ export type SeasonKind = "season" | "extra";
 interface DetailExtra { episodes: EpisodeThumb[]; seasons: SeasonRef[]; seasonNum: number; seasonPart: number | null; seasonKind: SeasonKind; seasonFormat: string | null; nextUp: SeasonRef | null; duration: number | null }
 
 const extraCache = new Map<number, { at: number; data: DetailExtra }>();
-const EXTRA_TTL = 60 * 60_000;
+// Long on purpose: season chains and episode thumbnails change when a season is
+// announced, not hourly, and detailExtra serves an expired entry at once while it
+// refreshes in the background, so nobody waits on the refresh.
+const EXTRA_TTL = 12 * 60 * 60_000;
 
 // One node's own summary + episode thumbnails + its prequel/sequel TV neighbours.
 interface SeasonNode {
@@ -703,7 +734,7 @@ interface SeasonNode {
 interface RelInfo { node: SeasonNode; thumbs: EpisodeThumb[]; neighbours: { relation: string; node: SeasonNode }[] }
 
 const relCache = new Map<number, { at: number; data: RelInfo }>();
-const REL_TTL = 60 * 60_000;
+const REL_TTL = 12 * 60 * 60_000;
 // Formats shown as numbered seasons.
 const SEASON_FORMATS = ["TV", "TV_SHORT", "ONA"];
 // Movies/OVAs/specials belong to a series but never take a season number ("extras").
@@ -830,6 +861,7 @@ async function relationsOf(id: number): Promise<RelInfo> {
     }));
   const info: RelInfo = { node, thumbs, neighbours };
   relCache.set(id, { at: Date.now(), data: info });
+  cacheDirty = true;
   return info;
 }
 
@@ -848,7 +880,7 @@ async function relationsOf(id: number): Promise<RelInfo> {
 // single poll — far more than the browse rows the older comment blames.
 interface ChainEntry { at: number; nodes: Map<number, SeasonNode>; complete: boolean }
 const chainCache = new Map<number, ChainEntry>();
-const CHAIN_TTL = 60 * 60_000;
+const CHAIN_TTL = 12 * 60 * 60_000;
 // An incomplete walk (a hop 429'd) is cached briefly so a burst of callers does
 // not re-walk it, but not for the full hour — it is missing seasons and should
 // heal as soon as the quota reopens.
@@ -888,7 +920,7 @@ async function walkSeasonChain(startId: number): Promise<{ nodes: Map<number, Se
   // incomplete chain is only valid for the node it was started from — seeding
   // it everywhere would persist a half-discovered franchise to seasons that
   // could still resolve it fully themselves.
-  if (complete) for (const id of found.keys()) chainCache.set(id, entry);
+  if (complete) { for (const id of found.keys()) chainCache.set(id, entry); cacheDirty = true; }
   else chainCache.set(startId, entry);
   return { nodes: found, complete };
 }
@@ -899,9 +931,24 @@ function orderSeasons(nodes: SeasonNode[]): SeasonNode[] {
   return [...nodes].sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.id - b.id);
 }
 
+const extraRefreshing = new Set<number>();
+
 export async function detailExtra(id: number): Promise<DetailExtra> {
   const hit = extraCache.get(id);
   if (hit && Date.now() - hit.at < EXTRA_TTL) return hit.data;
+  if (hit) {
+    // Stale: answer now, refresh behind it (charged to nobody, queued like
+    // any background work, so it never takes a slot someone is waiting for).
+    if (!extraRefreshing.has(id)) {
+      extraRefreshing.add(id);
+      void detached(() => computeDetailExtra(id)).finally(() => extraRefreshing.delete(id));
+    }
+    return hit.data;
+  }
+  return computeDetailExtra(id);
+}
+
+async function computeDetailExtra(id: number): Promise<DetailExtra> {
   try {
     const self = await relationsOf(id); // episode thumbnails for THIS title
     const { nodes, complete } = await buildSeasonChain(id);
@@ -966,7 +1013,7 @@ export async function detailExtra(id: number): Promise<DetailExtra> {
     // Only cache a chain we walked in full — never poison the cache with a
     // partial chain (a rate-limited hop), which would mislabel seasons for an
     // hour. An incomplete result is returned best-effort but re-fetched next time.
-    if (complete) extraCache.set(id, { at: Date.now(), data: result });
+    if (complete) { extraCache.set(id, { at: Date.now(), data: result }); cacheDirty = true; }
     return result;
   } catch (e) {
     log.warn("detailExtra failed", id, String(e));
@@ -1060,4 +1107,92 @@ export function toTitle(m: AniListMedia): Title {
     addedAt: new Date().toISOString(),
     episodes: [],
   };
+}
+
+// ---------------------------------------------------------------------------
+// Caches kept on disk
+// ---------------------------------------------------------------------------
+// Everything above lived in memory only, so every restart re-fetched the
+// library's titles and re-walked every season chain: minutes of AniList quota
+// spent re-learning what the server already knew. These are lookups Renzo
+// itself made for its users (caching, not collecting the catalogue). Entries
+// older than a week are dropped, which also bounds the file.
+const CACHE_KEEP_MS = 7 * 24 * 60 * 60_000;
+let cacheDirty = false;
+let cacheFile = "";
+
+interface CacheFile {
+  v: 1;
+  byId: [number, { at: number; data: AniListMedia }][];
+  rel: [number, { at: number; data: RelInfo }][];
+  extra: [number, { at: number; data: DetailExtra }][];
+  list: [string, { at: number; data: AniListMedia[] }][];
+  chains: { at: number; ids: number[]; nodes: SeasonNode[] }[];
+}
+
+const recent = <K, V extends { at: number }>(m: Map<K, V>, now: number): [K, V][] =>
+  [...m].filter(([, v]) => now - v.at < CACHE_KEEP_MS);
+
+/** Snapshot of the caches (complete chains only, each franchise once). */
+export function serializeCaches(now = Date.now()): string {
+  // One chain entry is shared by every season of its franchise: save it once.
+  const idsOf = new Map<ChainEntry, number[]>();
+  for (const [id, e] of chainCache) {
+    if (e.complete && now - e.at < CACHE_KEEP_MS) (idsOf.get(e) ?? idsOf.set(e, []).get(e)!).push(id);
+  }
+  const chains = [...idsOf].map(([e, ids]) => ({ at: e.at, ids, nodes: [...e.nodes.values()] }));
+  const out: CacheFile = {
+    v: 1,
+    byId: recent(byIdCache, now),
+    rel: recent(relCache, now),
+    extra: recent(extraCache, now),
+    list: recent(listCache, now),
+    chains,
+  };
+  return JSON.stringify(out);
+}
+
+/** Load a snapshot written by serializeCaches. Bad or old files are ignored. */
+export function restoreCaches(json: string, now = Date.now()): number {
+  const f = JSON.parse(json) as CacheFile;
+  if (f?.v !== 1) return 0;
+  let n = 0;
+  for (const [k, v] of f.byId ?? []) if (now - v.at < CACHE_KEEP_MS) { byIdCache.set(k, v); n++; }
+  for (const [k, v] of f.rel ?? []) if (now - v.at < CACHE_KEEP_MS) { relCache.set(k, v); n++; }
+  for (const [k, v] of f.extra ?? []) if (now - v.at < CACHE_KEEP_MS) { extraCache.set(k, v); n++; }
+  for (const [k, v] of f.list ?? []) if (now - v.at < CACHE_KEEP_MS) { listCache.set(k, v); n++; }
+  for (const c of f.chains ?? []) {
+    if (now - c.at >= CACHE_KEEP_MS) continue;
+    const entry: ChainEntry = { at: c.at, nodes: new Map(c.nodes.map((x) => [x.id, x])), complete: true };
+    for (const id of c.ids) chainCache.set(id, entry);
+    n++;
+  }
+  for (const [, v] of byIdCache) if (v.data.idMal) rememberMalId(v.data.idMal, v.data.id);
+  return n;
+}
+
+function saveCachesNow(): void {
+  if (!cacheFile || !cacheDirty) return;
+  cacheDirty = false;
+  try {
+    writeFileSync(cacheFile + ".tmp", serializeCaches());
+    renameSync(cacheFile + ".tmp", cacheFile); // never leave a half-written file
+  } catch (e) {
+    cacheDirty = true;
+    log.warn("anilist cache save failed", String(e));
+  }
+}
+
+/** Load the on-disk caches and save them every two minutes while they change. */
+export function startCachePersistence(dir: string): void {
+  cacheFile = `${dir}/anilist-cache.json`;
+  if (existsSync(cacheFile)) {
+    try {
+      log.info(`anilist: restored ${restoreCaches(readFileSync(cacheFile, "utf8"))} cached lookups`);
+    } catch (e) {
+      log.warn("anilist cache unreadable, starting empty", String(e));
+    }
+  }
+  setInterval(saveCachesNow, 2 * 60_000).unref();
+  process.once("SIGTERM", () => { saveCachesNow(); process.exit(0); });
 }

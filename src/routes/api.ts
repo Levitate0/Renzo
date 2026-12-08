@@ -530,6 +530,71 @@ api.get("/discover/search", wrap(async (req, res) => {
   res.json(type === "movie" ? media.map(cardFromMedia) : searchCards(media));
 }));
 
+// Search from the device: the browser or Hub sends the AniList query below
+// itself (its own IP, its own 30/min) and posts the page back here for the
+// same ranking and franchise grouping as GET /discover/search. That costs the
+// server no AniList quota, so typing never waits on its background work.
+api.get("/discover/search-query", wrap(async (req, res) => {
+  const type = req.query.type === "movie" ? "movie" : req.query.type === "series" ? "series" : undefined;
+  const { query, variables } = anilist.searchRequest("", type);
+  delete variables.search; // the client fills in its own text
+  res.set("Cache-Control", "private, max-age=3600").json({ endpoint: "https://graphql.anilist.co", query, variables });
+}));
+
+api.post("/discover/search-results", wrap(async (req, res) => {
+  const q = String(req.body?.q ?? "").trim();
+  const type = req.body?.type === "movie" ? "movie" : req.body?.type === "series" ? "series" : undefined;
+  const media = clientMedia(req.body?.media);
+  if (!media) return res.status(400).json({ error: "invalid media list" });
+  if (!q) return res.json([]);
+  // Client data stays in this response: never cached or fed into the shared
+  // MAL-id map, so one user can't plant titles or ids for everyone else.
+  const ranked = anilist.rankSearch(media, q);
+  res.json(type === "movie" ? ranked.map(cardFromMedia) : searchCards(ranked));
+}));
+
+/** The fields search uses, type-checked and bounded; null if not a media list. */
+function clientMedia(raw: unknown): AniListMedia[] | null {
+  if (!Array.isArray(raw) || raw.length > 50) return null;
+  const str = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : null);
+  const int = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
+  const url = (v: unknown) => (typeof v === "string" && v.startsWith("https://") ? v.slice(0, 500) : null);
+  const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, n).map((x) => (x as string).slice(0, 300)) : []);
+  const out: AniListMedia[] = [];
+  for (const m of raw as Record<string, unknown>[]) {
+    const id = int(m?.id);
+    if (!id) return null;
+    const t = (m.title ?? {}) as Record<string, unknown>;
+    const c = (m.coverImage ?? {}) as Record<string, unknown>;
+    const edges = Array.isArray((m.relations as { edges?: unknown })?.edges)
+      ? ((m.relations as { edges: Record<string, unknown>[] }).edges).slice(0, 100).flatMap((e) => {
+        const n = (e?.node ?? {}) as Record<string, unknown>;
+        const nid = int(n.id);
+        const rel = str(e?.relationType, 40);
+        return nid && rel ? [{ relationType: rel, node: { id: nid, type: str(n.type, 20), format: str(n.format, 20) } }] : [];
+      })
+      : [];
+    out.push({
+      id,
+      idMal: int(m.idMal),
+      format: str(m.format, 20),
+      status: str(m.status, 30),
+      episodes: int(m.episodes),
+      nextAiringEpisode: null,
+      seasonYear: int(m.seasonYear),
+      genres: strs(m.genres, 20),
+      isAdult: m.isAdult === true,
+      description: null,
+      title: { romaji: str(t.romaji), english: str(t.english), native: str(t.native) },
+      synonyms: strs(m.synonyms, 30),
+      coverImage: { extraLarge: url(c.extraLarge), large: url(c.large) },
+      bannerImage: null,
+      relations: { edges },
+    } as AniListMedia);
+  }
+  return out;
+}
+
 // One card per franchise, like the library: group the hits by relation (see
 // anilist.groupFranchises), show the latest released numbered season under
 // the franchise's name. Groups keep the rank of their best-matching entry.

@@ -38,7 +38,8 @@ function securityHeaders(req: Request, res: Response, next: NextFunction): void 
       "media-src 'self' https: blob:",
       "style-src 'self' 'unsafe-inline'",
       "script-src 'self'" + scriptSrcExtra,
-      "connect-src 'self'",
+      // AniList directly: search runs from the browser on its own quota.
+      "connect-src 'self' https://graphql.anilist.co",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -75,6 +76,8 @@ async function main() {
   // the MAL fallback has to spend AniList requests to resolve a click — during
   // the rate limit that caused the fallback in the first place.
   anilist.primeMalIds(db.titles());
+  // Lookups made before the restart: no AniList quota spent re-learning them.
+  anilist.startCachePersistence(config.dataDir);
   // The Jellyfin plugin and its per-user API keys were removed: drop stored keys.
   const keyed = db.users().filter((u) => "apiKey" in u);
   for (const u of keyed) delete (u as { apiKey?: string }).apiKey;
@@ -105,6 +108,8 @@ async function main() {
   // inflating itself runs before auth on any request; no client of ours sends
   // a Content-Encoding'd body, so refuse them (415) instead of decompressing.
   app.use("/api/account/avatar", express.json({ limit: "512kb", inflate: false }));
+  // A page of 50 search hits posted back by the device (see /discover/search-results).
+  app.use("/api/discover/search-results", express.json({ limit: "512kb", inflate: false }));
   app.use(express.json({ limit: "64kb", inflate: false }));
   // Return JSON (not HTML) for malformed bodies / payloads that are too large.
   app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, next: NextFunction) => {
