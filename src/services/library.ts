@@ -9,7 +9,27 @@ import type { Title } from "../types.js";
 const log = logger("library");
 
 export function sanitize(name: string): string {
-  return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\s+/g, " ").trim().slice(0, 150);
+  return cutToBytes(name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\s+/g, " ").trim().slice(0, 150), MAX_NAME_BYTES);
+}
+
+// One file or folder name is at most 255 bytes (Linux/macOS), and an episode file
+// adds " - S01E01.mkv" to the title, so a title-based name stays within 240. The
+// 150-character cut alone let accented/CJK titles past the limit. The full title
+// stays in the database; only the name on disk is cut.
+const MAX_NAME_BYTES = 240;
+
+/** `s` cut to at most `max` UTF-8 bytes, never inside a character; unchanged when it fits. */
+export function cutToBytes(s: string, max: number): string {
+  if (Buffer.byteLength(s) <= max) return s;
+  let out = "";
+  let bytes = 0;
+  for (const ch of s) {
+    const b = Buffer.byteLength(ch);
+    if (bytes + b > max) break;
+    out += ch;
+    bytes += b;
+  }
+  return out.replace(/[\s.,;-]+$/, "");
 }
 
 function folderName(t: Title): string {

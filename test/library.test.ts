@@ -25,3 +25,13 @@ test("a failed download removes its .part file (review finding 123)", async () =
   }
   assert.deepEqual(readdirSync(join(dir, "Show")), []);
 });
+
+test("title names always fit one file name and stay whole when they fit", () => {
+  assert.equal(library.sanitize("Frieren: Beyond Journey's End"), "Frieren Beyond Journey's End");
+  for (const t of ["転生したら最強の魔王だった件".repeat(10), "Épisode ".repeat(40), "A".repeat(300)]) {
+    const name = library.sanitize(t);
+    assert.ok(Buffer.byteLength(name) <= 240, `${Buffer.byteLength(name)} bytes`);
+    assert.ok(!name.includes("�"));
+    assert.ok(Buffer.byteLength(`${name} - S01E01.mkv`) <= 255);
+  }
+});
