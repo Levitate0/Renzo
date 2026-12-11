@@ -4384,6 +4384,7 @@ body.tv-nav .title-page .season-card:focus {
   color: #fff;
   font-size: clamp(15px, 2.5vw, 26px);
   line-height: 1.35;
+  white-space: pre-line; /* keep the cue's own line breaks, as native captions do */
   padding: 2px 9px;
   border-radius: 5px;
   margin: 2px auto;
