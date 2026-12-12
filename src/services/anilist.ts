@@ -788,43 +788,63 @@ function seasonParts(title: string): { num: number | null; part: number | null }
 // Fetch a single media's own metadata, episode thumbnails, and its DIRECT
 // prequel/sequel TV/ONA neighbours. Cached per id so a chain walk that revisits
 // a node (they all point back at each other) costs one request, not many.
-async function relationsOf(id: number): Promise<RelInfo> {
-  const hit = relCache.get(id);
-  if (hit && Date.now() - hit.at < REL_TTL) return hit.data;
-  const query = `
-    query ($id: Int) {
-      Media(id: $id, type: ANIME) {
-        id seasonYear format status episodes duration
+const REL_FIELDS = `
+  id seasonYear format status episodes duration
+  title { romaji english }
+  coverImage { large }
+  streamingEpisodes { title thumbnail }
+  relations {
+    edges {
+      relationType
+      node {
+        id type format status seasonYear episodes
         title { romaji english }
         coverImage { large }
-        streamingEpisodes { title thumbnail }
-        relations {
-          edges {
-            relationType
-            node {
-              id type format status seasonYear episodes
-              title { romaji english }
-              coverImage { large }
-            }
-          }
-        }
       }
-    }`;
-  const data = await gql<{
-    Media: {
-      id: number; seasonYear: number | null; format: string | null; status: string | null; episodes: number | null; duration: number | null;
-      title: { romaji: string | null; english: string | null };
-      coverImage: { large: string | null } | null;
-      streamingEpisodes: { title: string | null; thumbnail: string | null }[] | null;
-      relations: { edges: { relationType: string; node: {
-        id: number; type: string; format: string | null; status: string | null;
-        seasonYear: number | null; episodes: number | null;
-        title: { romaji: string | null; english: string | null };
-        coverImage: { large: string | null } | null;
-      } }[] } | null;
-    };
-  }>(query, { id });
-  const m = data.Media;
+    }
+  }`;
+interface RelMedia {
+  id: number; seasonYear: number | null; format: string | null; status: string | null; episodes: number | null; duration: number | null;
+  title: { romaji: string | null; english: string | null };
+  coverImage: { large: string | null } | null;
+  streamingEpisodes: { title: string | null; thumbnail: string | null }[] | null;
+  relations: { edges: { relationType: string; node: {
+    id: number; type: string; format: string | null; status: string | null;
+    seasonYear: number | null; episodes: number | null;
+    title: { romaji: string | null; english: string | null };
+    coverImage: { large: string | null } | null;
+  } }[] } | null;
+}
+
+function freshRel(id: number): RelInfo | null {
+  const hit = relCache.get(id);
+  return hit && Date.now() - hit.at < REL_TTL ? hit.data : null;
+}
+
+async function relationsOf(id: number): Promise<RelInfo> {
+  const hit = freshRel(id);
+  if (hit) return hit;
+  const data = await gql<{ Media: RelMedia }>(`query ($id: Int) { Media(id: $id, type: ANIME) { ${REL_FIELDS} } }`, { id });
+  return storeRel(data.Media);
+}
+
+// One request for a whole set of ids (AniList's Page + id_in) instead of one
+// per id: a chain walk now costs a request per BFS level, not per season.
+const REL_BATCH = 25;
+async function relationsOfMany(ids: number[]): Promise<void> {
+  const missing = ids.filter((id) => !freshRel(id));
+  for (let i = 0; i < missing.length; i += REL_BATCH) {
+    const chunk = missing.slice(i, i + REL_BATCH);
+    const data = await gql<{ Page: { media: RelMedia[] } }>(
+      `query ($ids: [Int]) { Page(perPage: ${REL_BATCH}) { media(id_in: $ids, type: ANIME) { ${REL_FIELDS} } } }`,
+      { ids: chunk },
+    );
+    for (const m of data.Page.media ?? []) storeRel(m);
+  }
+}
+
+function storeRel(m: RelMedia): RelInfo {
+  const id = m.id;
   const node: SeasonNode = {
     id: m.id,
     title: m.title.english ?? m.title.romaji ?? `#${m.id}`,
@@ -902,17 +922,20 @@ async function walkSeasonChain(startId: number): Promise<{ nodes: Map<number, Se
   const queue: number[] = [startId];
   let complete = true;
   while (queue.length && found.size < 32) {
-    const cur = queue.shift()!;
-    if (visited.has(cur)) continue;
-    visited.add(cur);
-    let info: RelInfo;
-    try { info = await relationsOf(cur); }
-    catch (e) { log.warn("season chain hop failed", cur, String(e)); complete = false; continue; }
-    found.set(cur, info.node); // authoritative self metadata
-    for (const nb of info.neighbours) {
-      if (!followsChain(info.node, nb.relation, nb.node)) continue; // not the same series
-      if (!found.has(nb.node.id)) found.set(nb.node.id, nb.node);
-      if (!visited.has(nb.node.id)) queue.push(nb.node.id);
+    const level = [...new Set(queue.splice(0))].filter((id) => !visited.has(id));
+    try { await relationsOfMany(level); }
+    catch (e) { log.warn("season chain hop failed", level.join(","), String(e)); complete = false; }
+    for (const cur of level) {
+      if (found.size >= 32) break;
+      visited.add(cur);
+      const info = freshRel(cur);
+      if (!info) { complete = false; continue; }
+      found.set(cur, info.node); // authoritative self metadata
+      for (const nb of info.neighbours) {
+        if (!followsChain(info.node, nb.relation, nb.node)) continue; // not the same series
+        if (!found.has(nb.node.id)) found.set(nb.node.id, nb.node);
+        if (!visited.has(nb.node.id)) queue.push(nb.node.id);
+      }
     }
   }
   const entry: ChainEntry = { at: Date.now(), nodes: found, complete };
