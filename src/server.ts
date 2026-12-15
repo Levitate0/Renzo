@@ -15,6 +15,7 @@ import { userRoot, mediaHeaders } from "./services/library.js";
 import * as autodl from "./services/autodl.js";
 
 const log = logger("server");
+const httpLog = logger("http");
 
 // Security headers — safe defaults for a public (cloudflared) deployment.
 // Inline-script hashes for the Next UI bootstrap (populated at boot when the
@@ -100,6 +101,18 @@ async function main() {
     `trust proxy: ${config.trustProxy.length ? config.trustProxy.join(", ") : "nothing (no proxy in front)"}`,
   );
   app.use(securityHeaders);
+  // Slow or failed API calls, by path only (no query: search terms stay out of the log).
+  app.use("/api", (req, res, next) => {
+    const t = Date.now();
+    res.on("finish", () => {
+      const ms = Date.now() - t;
+      if (ms > 3000 || res.statusCode >= 500) httpLog.warn(`${req.method} /api${req.path} ${res.statusCode} ${ms}ms`);
+    });
+    res.on("close", () => {
+      if (!res.writableFinished) httpLog.warn(`${req.method} /api${req.path} aborted by client after ${Date.now() - t}ms`);
+    });
+    next();
+  });
   app.use("/api", csrfGuard);
   // Avatar uploads are small base64 images (client resizes to ~128px) but can
   // exceed the general 64kb cap; give that one route its own parser. Mounted
