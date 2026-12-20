@@ -88,7 +88,7 @@ export function LoginGate() {
       </p>
       <form
         id="authForm"
-        className="auth-form flex flex-col gap-4"
+        className="auth-form mt-3 flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -115,6 +115,7 @@ export function LoginGate() {
               }
             }}
             autoFocus
+            className="rounded-md"
           />
         </div>
         <div className="space-y-2">
@@ -128,12 +129,13 @@ export function LoginGate() {
             enterKeyHint="go"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            className="rounded-md"
           />
         </div>
         {/* Native checkbox, not Shiori's Radix one: the gate is a tvnav
             blocking root and a real <input> is what the D-pad reliably lands
             on. Same look via accent-color. */}
-        <label className="remember-row flex items-center gap-2 text-sm text-muted-foreground">
+        <label className="remember-row flex items-center gap-2 text-sm font-medium leading-none text-foreground">
           <input
             id="authRemember"
             type="checkbox"
@@ -144,7 +146,7 @@ export function LoginGate() {
           <span>Remember me</span>
         </label>
         <Button id="authSubmit" type="submit" className="w-full" disabled={busy}>
-          {busy ? "Logging in…" : "Log in"}
+          {busy ? "Logging in..." : "Log in"}
         </Button>
         <div className="text-center text-sm">
           <button

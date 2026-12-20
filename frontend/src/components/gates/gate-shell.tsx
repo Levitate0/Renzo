@@ -27,14 +27,14 @@ export function GateShell({
     <div
       className={cn(
         "auth-gate fixed inset-0 z-[100] overflow-y-auto",
-        "bg-background/95 backdrop-blur-sm",
+        "bg-background",
         className,
       )}
     >
       <div className="flex min-h-full items-center justify-center px-4 py-8">
         <div
           className={cn(
-            "auth-card flex w-full flex-col gap-3 rounded-xl border border-border bg-card p-6 shadow-xl",
+            "auth-card flex w-full flex-col gap-3 rounded-xl border border-border bg-card p-6 shadow",
             wide ? "max-w-md" : "max-w-sm",
           )}
         >
@@ -51,9 +51,9 @@ export function GateBanner() {
     <img
       src="/renzo-banner.png"
       alt="Renzo"
-      // Renzo's banner, left at its own size deliberately — the layout around
-      // it follows Shiori's login, the wordmark does not.
-      className="auth-banner mx-auto mb-1 w-48 max-w-[70%]"
+      // Shiori's login banner slot (w-64 max-w-full), shaped like Shiori's
+      // banner (1221×573) so Renzo's squarer wordmark sits at the same height.
+      className="auth-banner mx-auto block aspect-[1221/573] w-64 max-w-full object-contain"
     />
   );
 }
