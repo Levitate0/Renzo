@@ -46,7 +46,7 @@ function publicUser(u: {
   realDebridToken?: string; anilistToken?: string; malToken?: string; kitsuToken?: string; theme?: ThemeSettings;
   allDebridKey?: string; debrid?: "realdebrid" | "alldebrid";
   downloadsDenied?: boolean; addDefaults?: AddDefaults; autoStatus?: boolean; ccLang?: string; jimakuKey?: string;
-  avatarBase64?: string; avatarContentType?: string;
+  avatarBase64?: string; avatarContentType?: string; tourVersion?: number;
 }) {
   return {
     id: u.id,
@@ -67,6 +67,7 @@ function publicUser(u: {
     ccLang: u.ccLang ?? "en",           // preferred caption language (default English)
     avatarBase64: u.avatarBase64 ?? null,
     avatarContentType: u.avatarContentType ?? null,
+    tourVersion: u.tourVersion ?? 0,
   };
 }
 
@@ -569,6 +570,18 @@ accountRoutes.post("/theme", wrap(async (req: AuthedRequest, res) => {
   const accent = hex(body.accent); if (accent) theme.accent = accent;
   const bg = hex(body.bg); if (bg) theme.bg = bg;
   user.theme = theme;
+  await db.save();
+  res.json(publicUser(user));
+}));
+
+// Remember that I finished (or skipped) the walkthrough, so it shows once per
+// account on every device — Shiori keeps the same flag in its preferences blob.
+accountRoutes.post("/tour", wrap(async (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (user.id === "system") return res.status(400).json({ error: "auth is disabled" });
+  const version = Number((req.body ?? {}).version);
+  if (!Number.isInteger(version) || version < 0 || version > 1000) return res.status(400).json({ error: "bad version" });
+  user.tourVersion = version;
   await db.save();
   res.json(publicUser(user));
 }));

@@ -24,7 +24,7 @@ export function SeasonRow({ d }: { d: DetailModel }) {
   const seasons = orderedSeasons(d);
   if (seasons.length < 2) return null;
   return (
-    <section className="mb-2 space-y-3">
+    <section className="mb-2 space-y-3" data-tour="title-seasons">
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold text-foreground">Seasons</h2>
         <span className="rounded-full bg-foreground/10 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">

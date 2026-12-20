@@ -115,6 +115,7 @@ export function PosterCard({ item, className, width }: { item: CardItem; classNa
   const badge = badgeOf(item);
   return (
     <div
+      data-tour="series-card"
       className={cn("card group relative cursor-pointer rounded-md", className)}
       style={width ? { width, flex: "none" } : undefined}
       role="button"

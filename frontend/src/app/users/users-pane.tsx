@@ -154,7 +154,7 @@ export function UsersPane() {
   const invites = invitesQ.data ?? [];
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="grid grid-cols-1 gap-4" data-tour="users-list">
       <PaneSection
         title={
           <span className="flex items-center gap-2">

@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 import { toast } from "sonner";
 
+import { demoResponse } from "@/lib/demo";
 import { isTv } from "@/lib/tv";
 import type {
   DeviceSession,
@@ -73,6 +74,9 @@ export class ApiError extends Error {
 }
 
 export async function api<T = unknown>(path: string, opts: RequestInit = {}): Promise<T> {
+  // The tour answers from placeholder data and drops writes (lib/demo.ts).
+  const demo = demoResponse(path, opts);
+  if (demo) return demo.value as T;
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {

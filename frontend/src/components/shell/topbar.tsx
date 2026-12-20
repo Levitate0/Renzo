@@ -106,6 +106,7 @@ export function Topbar({ sticky = true }: {
                 id="navToggle"
                 type="button"
                 aria-label="Open menu"
+                data-tour="nav"
                 className="nav-toggle grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground lg:hidden"
               >
                 <Menu className="h-5 w-5" />
@@ -148,7 +149,7 @@ export function Topbar({ sticky = true }: {
               the phone chrome: a drawer in a Radix portal with a focus trap,
               which the D-pad cannot navigate (reported: focus locked to the
               hamburger, only the drawer's X reachable). */}
-          <div className="nav-tabs-wrap hidden min-w-0 shrink overflow-x-auto [scrollbar-width:none] lg:flex">
+          <div className="nav-tabs-wrap hidden min-w-0 shrink overflow-x-auto [scrollbar-width:none] lg:flex" data-tour="nav">
             <NavTabs />
           </div>
           <div className="flex-1" />

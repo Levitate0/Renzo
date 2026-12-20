@@ -162,7 +162,7 @@ export function BrowseRowGrid({ title, items, loading, onMore }: BrowseRowProps)
     "row-arrow absolute top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-black/70 text-foreground backdrop-blur-sm transition-colors hover:border-primary hover:text-primary md:flex";
 
   return (
-    <div className="browse-row mb-6 md:mb-8">
+    <div className="browse-row mb-6 md:mb-8" data-tour="browse-row">
       <div className="row-head mb-3 flex items-baseline justify-between gap-2.5">
         <h2 className="text-base font-semibold">{title}</h2>
         <button

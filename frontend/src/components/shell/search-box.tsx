@@ -52,7 +52,7 @@ export function SearchBox() {
   }, []);
 
   return (
-    <div className="search flex min-w-0 items-center gap-2">
+    <div className="search flex min-w-0 items-center gap-2" data-tour="search">
       <div className="search-box relative flex items-center">
         <Search className="search-ic pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" />
         <input

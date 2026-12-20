@@ -12,6 +12,7 @@ import QueryProvider from "@/components/providers/query-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/auth-context";
 import { SearchProvider } from "@/contexts/search-context";
+import { Walkthrough } from "@/components/shell/walkthrough";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -93,6 +94,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     gates); pages render underneath inside their own AppShell. */}
                 <GateHost />
                 {children}
+                <Walkthrough />
               </SearchProvider>
             </AuthProvider>
             <Toaster position="top-center" richColors />

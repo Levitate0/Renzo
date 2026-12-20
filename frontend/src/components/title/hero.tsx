@@ -238,7 +238,7 @@ export function TitleHero({ d, offline, denied, onPlay, onOpenLightbox }: HeroPr
             )}
 
             {/* Action toolbar */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1" data-tour="series-actions">
               <Button className="play-btn px-0 w-9 sm:w-auto sm:px-4" onClick={() => onPlay(playEp)} title={playLabel}>
                 <Play className="h-4 w-4 sm:mr-2" />
                 <span className="hidden sm:inline">{playLabel}</span>

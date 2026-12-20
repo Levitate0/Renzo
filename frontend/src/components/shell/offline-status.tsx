@@ -30,6 +30,7 @@ export function ModePill() {
   return (
     <button
       id="modePill"
+      data-tour="mode-pill"
       type="button"
       title="Network status · tap to open your downloads"
       onClick={() => {

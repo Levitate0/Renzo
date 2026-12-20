@@ -66,7 +66,7 @@ export function LibraryRibbon({
   return (
     <RibbonSlot>
       <div className="flex w-full items-center gap-2">
-        <div className="w-36 shrink-0 sm:w-44">
+        <div className="w-36 shrink-0 sm:w-44" data-tour="library-filters">
           <TvSelect
             aria-label="Folder"
             className={TRIGGER}
@@ -94,7 +94,7 @@ export function LibraryRibbon({
         <AdultToggle />
 
         {/* Right cluster: sort, card size, New folder, Import */}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2" data-tour="library-view">
           <div className="w-32 sm:w-36">
             <TvSelect
               aria-label="Sort"

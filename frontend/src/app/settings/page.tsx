@@ -51,7 +51,7 @@ function SettingsBody() {
       title="Settings"
       description="App-wide configuration for this server — owner only."
     >
-      {isOwner ? <SmtpPane /> : <NotAuthorized needs="the owner" />}
+      {isOwner ? <div data-tour="smtp"><SmtpPane /></div> : <NotAuthorized needs="the owner" />}
     </SettingsRouteShell>
   );
 }

@@ -49,6 +49,8 @@ export interface PublicUser {
   /** Shiori-style profile avatar — small base64 image stored on the user. */
   avatarBase64: string | null;
   avatarContentType: string | null;
+  /** Last walkthrough version this account finished or skipped (lib/tour.ts). */
+  tourVersion?: number;
 }
 
 /** GET /api/auth/me — 200 with user, `{ setupRequired: true }`, or 401. */

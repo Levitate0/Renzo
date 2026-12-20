@@ -5,6 +5,7 @@
 // it posts back (GET /discover/search-query, POST /discover/search-results).
 // Anything going wrong on the direct path falls back to the server search.
 import { api } from "@/lib/api";
+import { demoSearch, isDemoMode } from "@/lib/demo";
 import type { CardItem } from "@/lib/types";
 
 interface QuerySpec { endpoint: string; query: string; variables: Record<string, unknown> }
@@ -36,6 +37,7 @@ async function anilistPage(q: string, type: string): Promise<Record<string, unkn
 }
 
 export async function searchCards(q: string, type: string): Promise<CardItem[]> {
+  if (isDemoMode()) return demoSearch(q);
   let media: Record<string, unknown>[];
   try {
     media = await anilistPage(q, type);

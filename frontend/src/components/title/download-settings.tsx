@@ -73,7 +73,7 @@ export function DownloadSettings({ d }: { d: DetailModel }) {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2" title="Used for every episode and season of this series">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2" title="Used for every episode and season of this series" data-tour="title-download-settings">
       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         Folder
         <TvSelect

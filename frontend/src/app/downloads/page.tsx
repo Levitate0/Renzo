@@ -62,7 +62,7 @@ export default function DownloadsPage() {
       <div id="view-downloads" className="view active">
         <div className="mx-auto w-full max-w-[1100px]">
           <div className="flex justify-center py-2">
-            <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border/60 p-1">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border/60 p-1" data-tour="queue-filters">
               {DL_FILTERS.map((label, i) => (
                 <button
                   key={label}
@@ -109,7 +109,7 @@ export default function DownloadsPage() {
             )}
           </div>
 
-          <AutodlBar />
+          <div data-tour="autodl"><AutodlBar /></div>
           <div className="mt-2">
             <JobsList jobs={jobs || []} filter={filter} />
           </div>

@@ -17,7 +17,7 @@
 //   ── project links (GitHub / Website), as at the foot of Shiori's menu
 //
 // Shiori items with NO Renzo equivalent are deliberately absent: OPDS row,
-// Suwayomi import, Import Series, Take a tour, Trackers dialog
+// Suwayomi import, Import Series, Trackers dialog
 // (tracker linking lives in Account → credentials).
 //
 // TV: the Radix menu portals to <body>, OUTSIDE every tvnav.js root — tvnav's
@@ -31,6 +31,7 @@
 // See CONTRACTS.md "DOM contract for tvnav.js".
 
 import {
+  Compass,
   Eye,
   EyeOff,
   Image as ImageIcon,
@@ -42,6 +43,7 @@ import {
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { replayWalkthrough } from "@/lib/tour";
 import React, { useEffect, useState } from "react";
 
 import { useHideAdult } from "@/components/media/content-filter";
@@ -237,6 +239,9 @@ export function AccountMenu() {
             <TvMenuItem onClick={() => go("/appearance/")}>
               <Palette className="mr-2 h-4 w-4" /> Appearance
             </TvMenuItem>
+            <TvMenuItem onClick={() => { setTvOpen(false); replayWalkthrough(); }}>
+              <Compass className="mr-2 h-4 w-4" /> Take a tour
+            </TvMenuItem>
             <ContentTierControl />
             <div className="my-1 h-px bg-border" />
             {/* Log out stays red/destructive — a deliberate Renzo choice
@@ -264,6 +269,7 @@ export function AccountMenu() {
         <DropdownMenuTrigger asChild>
           <button
             id="acctBtn"
+            data-tour="account"
             type="button"
             aria-label="Account menu"
             className={AVATAR_CLS}
@@ -308,6 +314,10 @@ export function AccountMenu() {
           {/* — personalization — */}
           <DropdownMenuItem className={MENU_ITEM_CLS} onSelect={() => router.push("/appearance/")}>
             <Palette className="mr-2 h-4 w-4" /> Appearance
+          </DropdownMenuItem>
+          {/* Re-open the walkthrough on demand (Shiori's "Take a tour"). */}
+          <DropdownMenuItem className={MENU_ITEM_CLS} onSelect={() => replayWalkthrough()}>
+            <Compass className="mr-2 h-4 w-4" /> Take a tour
           </DropdownMenuItem>
           <ContentTierControl />
 

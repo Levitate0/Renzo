@@ -183,7 +183,7 @@ function DiscoverSpotlight({ items }: { items: CardItem[] | undefined }) {
     };
   });
   return (
-    <div className="mb-8">
+    <div className="mb-8" data-tour="discover-spotlight">
       <SpotlightHero
         items={slides}
         eyebrow="TRENDING · THIS SEASON ON ANILIST"
@@ -200,7 +200,7 @@ function DiscoverSpotlight({ items }: { items: CardItem[] | undefined }) {
 function ContentRibbon() {
   return (
     <RibbonSlot>
-      <div className="flex w-full items-center gap-2">
+      <div className="flex w-full items-center gap-2" data-tour="adult-toggle">
         <AdultToggle />
       </div>
     </RibbonSlot>

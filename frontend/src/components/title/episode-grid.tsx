@@ -138,7 +138,7 @@ export function EpisodeGrid({
   const fallback = d.banner || d.poster || "";
 
   return (
-    <div>
+    <div data-tour="title-episodes">
       {/* Header */}
       <div className="flex items-center px-1 py-3">
         <h2 className="flex-1 text-base font-semibold text-foreground">

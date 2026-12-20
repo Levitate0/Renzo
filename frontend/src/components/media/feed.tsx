@@ -87,7 +87,7 @@ export function FeedPage({
           <p className="px-8 py-16 text-center text-xs text-muted-foreground">{empty}</p>
         ) : (
           groups.map(([label, rows]) => (
-            <div key={label ?? "all"}>
+            <div key={label ?? "all"} data-tour="feed-group">
               {label && (
                 <div className="px-3 pb-2 pt-5 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{label}</div>
               )}

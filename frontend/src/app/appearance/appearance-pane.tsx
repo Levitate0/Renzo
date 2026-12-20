@@ -60,7 +60,7 @@ export function AppearancePane() {
   const accentHex = customOn ? hslStrToHex(customHsl) : hexOf(presetById(preset).accent);
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="grid grid-cols-1 gap-4" data-tour="appearance-themes">
       <PaneSection
         title="Theme"
         sub="Pick a palette for this account. Renzo is dark-only — presets restyle the dark scheme."
