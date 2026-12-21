@@ -20,14 +20,12 @@ import { TvSelect } from "@/components/ui/tv-select";
 import { useAuth } from "@/contexts/auth-context";
 import { api } from "@/lib/api";
 import { useMaskedInput } from "@/lib/autofill";
-import type { DebridSaveResponse, Health, PublicUser } from "@/lib/types";
+import type { DebridSaveResponse, PublicUser } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { ConnRow, debridPill, errMsg, Field, PaneSection, Pill } from "@/components/settings/shared";
 
-// Auth-site path segment per provider (old AUTHSITE_PROVIDER).
-const AUTHSITE_PROVIDER = { anilist: "anilist", mal: "myanimelist" } as const;
-type Tracker = keyof typeof AUTHSITE_PROVIDER;
+type Tracker = "anilist" | "mal";
 
 export function CredentialsPane() {
   const { user, updateUser } = useAuth();
@@ -49,8 +47,6 @@ export function CredentialsPane() {
   const kitsuMask = useMaskedInput();
 
   // Latest health for event handlers (origin checks, connect URLs).
-  const healthRef = useRef<Health | undefined>(health);
-  healthRef.current = health;
 
   // --- tracker connect: popup + postMessage + poll fallback -----------------
   const pollers = useRef<Partial<Record<Tracker, ReturnType<typeof setInterval>>>>({});
@@ -90,19 +86,11 @@ export function CredentialsPane() {
     [onTrackerConnected, refetch, stopPoll],
   );
 
-  // Per-user OAuth via OUR backend + the auth site's machine API. The old flow
-  // opened the auth site's /connect page, which is the OWNER's central dashboard
-  // connection and sits behind the dashboard password — users saw a password
-  // gate instead of AniList (reported as "wrong url for OAuth"). Now: the
-  // backend mints {authUrl, state}, the popup goes STRAIGHT to AniList/MAL, and
-  // we poll our own /oauth/:provider/poll until the tokens land on this user.
+  // Per-user OAuth with no broker: the backend mints {authUrl, state}, the
+  // popup goes straight to AniList/MAL, their static relay page sends it back to
+  // our /oauth/return, and we poll /oauth/:provider/poll until the tokens land.
   const connectTracker = useCallback(
     async (provider: Tracker) => {
-      const site = healthRef.current?.authsite;
-      if (!site?.enabled) {
-        toast("Auth site not configured");
-        return;
-      }
       let startRes: { authUrl: string; state: string };
       try {
         startRes = await api<{ authUrl: string; state: string }>(`/account/oauth/${provider}/start`, { method: "POST" });
@@ -141,33 +129,7 @@ export function CredentialsPane() {
     [onTrackerConnected, stopPoll],
   );
 
-  // Auth site postMessages renzo-oauth success/error back to this window.
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      const site = healthRef.current?.authsite;
-      if (!site?.url) return;
-      let origin: string;
-      try {
-        origin = new URL(site.url).origin;
-      } catch {
-        return;
-      }
-      if (e.origin !== origin || !e.data || typeof e.data !== "object") return; // trust only the auth site
-      const data = e.data as { type?: string; provider?: string };
-      const provider: Tracker | null =
-        data.provider === "myanimelist" ? "mal" : data.provider === "anilist" ? "anilist" : null;
-      if (!provider) return;
-      if (data.type === "oauth-success") onTrackerConnected(provider);
-      else if (data.type === "oauth-error") {
-        stopPoll(provider);
-        toast("Connection was cancelled or failed");
-      }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [onTrackerConnected, stopPoll]);
-
-  // Returning to this tab after linking on the auth site refreshes status
+  // Returning to this tab after linking in the popup refreshes status
   // (old: focus listener gated on the settings modal being open — here the
   // pane is only mounted while open).
   useEffect(() => {
@@ -266,7 +228,6 @@ export function CredentialsPane() {
   const bothDebrid = rdOn && adOn;
   const ani = !!health?.trackers.anilist;
   const mal = !!health?.trackers.mal;
-  const site = health?.authsite;
 
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -423,7 +384,7 @@ export function CredentialsPane() {
         sub={
           <>
             <b>Connect just one</b> — enough to import your list and auto-scrobble. Connecting opens
-            the auth site in a popup; sign in once and it manages your tokens.
+            AniList or MyAnimeList in a popup; approve it there and come back.
           </>
         }
         actions={
@@ -446,11 +407,9 @@ export function CredentialsPane() {
             desc={ani ? "Connected — importing & scrobbling" : "Not linked yet"}
             pill={<Pill state={health ? (ani ? "ok" : "err") : "muted"}>{health ? (ani ? "Connected" : "Not linked") : "checking…"}</Pill>}
             action={
-              site?.enabled && site.url ? (
-                <Button variant="outline" size="sm" onClick={() => connectTracker("anilist")}>
-                  {ani ? "Reconnect ↗" : "Connect ↗"}
-                </Button>
-              ) : undefined
+              <Button variant="outline" size="sm" onClick={() => connectTracker("anilist")}>
+                {ani ? "Reconnect ↗" : "Connect ↗"}
+              </Button>
             }
           />
           <ConnRow
@@ -459,11 +418,9 @@ export function CredentialsPane() {
             desc={mal ? "Connected — importing & scrobbling" : "Not linked yet"}
             pill={<Pill state={health ? (mal ? "ok" : "err") : "muted"}>{health ? (mal ? "Connected" : "Not linked") : "checking…"}</Pill>}
             action={
-              site?.enabled && site.url ? (
-                <Button variant="outline" size="sm" onClick={() => connectTracker("mal")}>
-                  {mal ? "Reconnect ↗" : "Connect ↗"}
-                </Button>
-              ) : undefined
+              <Button variant="outline" size="sm" onClick={() => connectTracker("mal")}>
+                {mal ? "Reconnect ↗" : "Connect ↗"}
+              </Button>
             }
           />
         </div>
@@ -474,7 +431,7 @@ export function CredentialsPane() {
           </summary>
           <div className="mt-3 grid grid-cols-1 gap-4">
             <p className="text-xs text-muted-foreground">
-              Optional. Overrides the auth-site token for your account only.
+              Optional. Use instead of Connect, for your account only.
             </p>
             <Field label="AniList access token" htmlFor="anilistToken">
               <div className="flex flex-wrap gap-2">
@@ -531,9 +488,8 @@ export function CredentialsPane() {
             {/*
               Kitsu has no redirect flow — its authorize endpoint answers 500
               for third parties, so the only OAuth grant it offers is
-              username/password. Connecting an account happens on the auth-site
-              dashboard (which exchanges the credentials once and stores only
-              the tokens); pasting a token here is the per-user alternative.
+              username/password. Pasting a token here is how a Kitsu account is
+              linked.
             */}
             <Field label="Kitsu access token" htmlFor="kitsuToken">
               <div className="flex flex-wrap gap-2">

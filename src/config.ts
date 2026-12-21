@@ -151,15 +151,6 @@ export const config = {
   malToken: process.env.MAL_TOKEN ?? "",
   kitsuToken: process.env.KITSU_TOKEN ?? "",
 
-  // Self-hosted auth site (Renzo Apps) that stores + auto-refreshes AniList/MAL
-  // tokens. Two bases:
-  //  - authsiteUrl (internal): server-to-server token fetch via X-Service-Key.
-  //    Defaults to localhost so it never depends on the public tunnel.
-  //  - authsitePublicUrl (public): handed to the browser for the OAuth connect
-  //    popup (/connect/<provider>) and the postMessage origin check.
-  authsiteUrl: (process.env.AUTHSITE_URL || "http://127.0.0.1:8788/auth").replace(/\/$/, ""),
-  authsitePublicUrl: (process.env.AUTHSITE_PUBLIC_URL || "https://renzo-apps.levitatemedia.top/auth").replace(/\/$/, ""),
-  authsiteServiceKey: process.env.AUTHSITE_SERVICE_KEY ?? "",
 
   // Authentication
   authDisabled: bool(process.env.AUTH_DISABLED, false), // escape hatch for trusted LANs

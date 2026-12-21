@@ -2,7 +2,6 @@ import { Router, type Request, type Response } from "express";
 import { config } from "../config.js";
 import { db } from "../db.js";
 import { logger } from "../logger.js";
-import * as authsite from "../services/authsite.js";
 import type { AniListMedia } from "../services/anilist.js";
 import type { ResumePoint } from "../types.js";
 import * as anilist from "../services/anilist.js";
@@ -464,7 +463,6 @@ api.get("/health", wrap(async (req, res) => {
     trackers: { anilist: anilistOn, mal: malOn, kitsu: kitsuOn },
     // Where the BROWSER links AniList/MAL accounts (public host for the popup +
     // postMessage origin). Token fetching uses the internal host, not this one.
-    authsite: { enabled: authsite.configured(), url: config.authsitePublicUrl },
   });
 }));
 

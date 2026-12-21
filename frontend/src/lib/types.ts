@@ -161,7 +161,6 @@ export interface Health {
   debrid: "realdebrid" | "alldebrid" | null;
   jellyfin: string;
   trackers: { anilist: boolean; mal: boolean; kitsu: boolean };
-  authsite: { enabled: boolean; url: string | null };
 }
 
 // --- Cards / discovery ------------------------------------------------------

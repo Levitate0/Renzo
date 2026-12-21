@@ -31,7 +31,7 @@ function GithubIcon() {
 // Renzo's own repo, not the family one: Levitate0/Renzo is this app.
 const LINKS: ExternalLinkDef[] = [
   { name: "GitHub", href: "https://github.com/Levitate0/Renzo", icon: <GithubIcon /> },
-  { name: "Website", href: "https://renzo-apps.levitatemedia.top", icon: <Globe className="h-4 w-4" /> },
+  { name: "Website", href: "https://renzo-ecosystem.levitatemedia.top", icon: <Globe className="h-4 w-4" /> },
 ];
 
 /** Horizontal row of compact icon links, sized for a dropdown footer. */

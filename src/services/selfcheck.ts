@@ -2,7 +2,6 @@ import { config } from "../config.js";
 import { logger } from "../logger.js";
 import { db } from "../db.js";
 import * as debrid from "./debrid.js";
-import * as authsite from "./authsite.js";
 import { availableEpisodes, peekUserEp } from "./downloader.js";
 import type { UserRecord } from "../types.js";
 

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { createHash } from "node:crypto";
 import { randomBytes } from "node:crypto";
 import { config } from "../config.js";
-import * as authsiteSvc from "../services/authsite.js";
+import * as oauth from "../services/oauth.js";
 import { logger } from "../logger.js";
 import { db } from "../db.js";
 import * as auth from "../services/auth.js";
@@ -405,6 +405,19 @@ authRoutes.post("/reset", wrap(async (req, res) => {
 }));
 
 // --- Authenticated self-service ---------------------------------------------
+// Where the relay page sends the browser after an AniList/MAL sign-in. Public:
+// it often finishes in a browser that isn't signed in here (Hub opens the system
+// browser); only a one-time random nonce this server minted is accepted.
+authRoutes.get("/oauth/return", wrap(async (req, res) => {
+  const r = await oauth.complete(req.query as Record<string, unknown>);
+  const esc = r.message.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  res.status(r.ok ? 200 : 400).type("html").send(
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>Renzo</title></head><body style="font-family:system-ui,sans-serif;background:#0b0b0f;color:#e6e6ea;display:grid;place-items:center;min-height:100vh;margin:0">'
+    + `<main style="max-width:28rem;padding:2rem;text-align:center"><p>${esc}</p><p><a style="color:#9ab4ff" href="/">Open Renzo</a></p></main></body></html>`,
+  );
+}));
+
 // (mounted behind requireAuth in server.ts via the /api/account prefix)
 export const accountRoutes = Router();
 
@@ -645,47 +658,33 @@ accountRoutes.post("/add-defaults", wrap(async (req: AuthedRequest, res) => {
   res.json(publicUser(user));
 }));
 
-// --- Per-user AniList/MAL OAuth via the auth site's machine API --------------
-// The auth site owns the provider app + callback; we mint the auth URL, the user
-// authorizes in a popup, and we poll the state until tokens arrive — stored on
-// THIS user (per-user connections; the auth site keeps nothing for machine flows).
-// Redirect-flow providers only. Kitsu is deliberately absent: it uses the
-// OAuth2 password grant and has no authorize URL (its /api/oauth/authorize
-// answers HTTP 500 for third parties), so it is connected either by pasting a
-// token below or centrally on the auth-site dashboard.
-const OAUTH_PROVIDERS: Record<string, authsiteSvc.Provider> = { anilist: "anilist", mal: "myanimelist" };
-
-// Which user started each pending OAuth state. Any caller used to be able to
-// poll any state and keep the tokens (review finding 12). In memory: a restart
-// just means connecting again.
-const oauthStates = new Map<string, { userId: string; at: number }>();
-const OAUTH_STATE_TTL_MS = 30 * 60 * 1000;
+// --- Per-user AniList/MAL OAuth, no broker (services/oauth.ts) ---------------
+// start mints the provider URL; the provider returns through the static relay
+// page to the public /api/auth/oauth/return below; the client polls until the
+// tokens land on THIS user. Kitsu is deliberately absent: it uses the OAuth2
+// password grant and has no authorize URL (its /api/oauth/authorize answers
+// HTTP 500 for third parties), so it is connected by pasting a token below.
+const OAUTH_PROVIDERS: Record<string, oauth.Provider> = { anilist: "anilist", mal: "myanimelist" };
 
 accountRoutes.post("/oauth/:provider/start", wrap(async (req: AuthedRequest, res) => {
   const p = OAUTH_PROVIDERS[String(req.params.provider)];
   if (!p) return res.status(400).json({ error: "unknown provider" });
-  try {
-    const r = await authsiteSvc.oauthStart(p, req.user!.id);
-    const now = Date.now();
-    for (const [k, v] of oauthStates) if (now - v.at > OAUTH_STATE_TTL_MS) oauthStates.delete(k);
-    oauthStates.set(r.state, { userId: req.user!.id, at: now });
-    res.json(r); // { authUrl, state }
-  } catch (e) {
-    res.status(502).json({ error: String(e instanceof Error ? e.message : e) });
-  }
+  // PUBLIC_URL when set: behind a proxy we don't trust req.protocol may say http.
+  const base = config.publicUrlUsable ? config.publicUrl : `${req.protocol}://${req.get("host")}`;
+  res.json(oauth.start(p, req.user!.id, `${base}/api/auth/oauth/return`)); // { authUrl, state }
 }));
 
 accountRoutes.post("/oauth/:provider/poll", wrap(async (req: AuthedRequest, res) => {
   const user = req.user!;
-  const p = OAUTH_PROVIDERS[String(req.params.provider)];
-  if (!p) return res.status(400).json({ error: "unknown provider" });
+  if (!OAUTH_PROVIDERS[String(req.params.provider)]) return res.status(400).json({ error: "unknown provider" });
   const state = String((req.body as { state?: string })?.state ?? "");
   if (!state) return res.status(400).json({ error: "state required" });
-  if (oauthStates.get(state)?.userId !== user.id) return res.status(403).json({ error: "this sign-in was not started by you; start it again" });
-  const t = await authsiteSvc.oauthPoll(p, state);
-  if (!t) return res.json({ pending: true });
-  oauthStates.delete(state);
-  if (p === "anilist") {
+  const r = oauth.poll(state, user.id);
+  if ("forbidden" in r) return res.status(403).json({ error: "this sign-in was not started by you; start it again" });
+  if ("pending" in r) return res.json({ pending: true });
+  if ("error" in r) return res.status(502).json({ error: r.error });
+  const t = r.tokens;
+  if (r.provider === "anilist") {
     user.anilistToken = t.accessToken;
     user.anilistRefresh = t.refreshToken ?? undefined;
     user.anilistExpiresAt = t.expiresAt ?? undefined;

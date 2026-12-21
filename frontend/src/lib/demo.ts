@@ -296,7 +296,7 @@ function demoGet(path: string, q: URLSearchParams): unknown {
     case "/updates": return updates();
     case "/history": return history();
     case "/jobs": return jobs();
-    case "/health": return { ok: true, realdebrid: "premium", alldebrid: "not-connected", debrid: "realdebrid", jellyfin: "", trackers: { anilist: true, mal: false, kitsu: false }, authsite: { enabled: false, url: null } } satisfies Health;
+    case "/health": return { ok: true, realdebrid: "premium", alldebrid: "not-connected", debrid: "realdebrid", jellyfin: "", trackers: { anilist: true, mal: false, kitsu: false } } satisfies Health;
     case "/autodl/status": return { enabled: true, intervalMin: 30, maxPerTick: 10, running: false, lastRun: ago(0.02), lastQueued: 2, trackedTitles: 3, scope: "you", canRun: true, checks: [] } satisfies AutodlStatus;
     case "/users": return [viewer ?? user("demo-me", "you", "owner", true), user("demo-2", "example-manager", "manager", true), user("demo-3", "example-viewer", "user", false)];
     case "/invites": return [{ token: "demo-invite", role: "user", email: null, username: "invited-friend", expiresAt: ago(-6), url: "https://anime.example.com/?invite=example" }] satisfies InvitePublic[];

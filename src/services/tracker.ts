@@ -2,7 +2,7 @@ import { config } from "../config.js";
 import { logger } from "../logger.js";
 import { db } from "../db.js";
 import * as anilist from "./anilist.js";
-import * as authsite from "./authsite.js";
+import * as oauth from "./oauth.js";
 import type { Title, UserRecord } from "../types.js";
 
 const log = logger("tracker");
@@ -13,24 +13,23 @@ const KITSU_JSONAPI = "application/vnd.api+json";
 // Token resolution, highest priority first:
 //   1. the user's own connected token (per-user, from Settings)
 //   2. an env override (ANILIST_TOKEN / MAL_TOKEN / KITSU_TOKEN)  — owner only
-//   3. the self-hosted auth site's central token                  — owner only
 export async function anilistTokenFor(user?: UserRecord): Promise<string> {
   if (user?.anilistToken) return (await freshUserToken(user, "anilist")) ?? user.anilistToken;
   if (!mayUseSharedTokens(user)) return "";
-  return config.anilistToken || (await authsite.getToken("anilist")) || "";
+  return config.anilistToken;
 }
 export async function malTokenFor(user?: UserRecord): Promise<string> {
   if (user?.malToken) return (await freshUserToken(user, "myanimelist")) ?? user.malToken;
   if (!mayUseSharedTokens(user)) return "";
-  return config.malToken || (await authsite.getToken("myanimelist")) || "";
+  return config.malToken;
 }
 export async function kitsuTokenFor(user?: UserRecord): Promise<string> {
   if (user?.kitsuToken) return (await freshUserToken(user, "kitsu")) ?? user.kitsuToken;
   if (!mayUseSharedTokens(user)) return "";
-  return config.kitsuToken || (await authsite.getToken("kitsu")) || "";
+  return config.kitsuToken;
 }
 
-/** The env tokens and the auth site's central token are ONE tracker account
+/** The env tokens are ONE tracker account
  *  each, so they belong to the instance owner alone. They used to be lent to
  *  every user without a token of their own, which scrobbled everybody's
  *  watching onto that one account; now other users simply don't scrobble
@@ -51,35 +50,26 @@ function mayUseSharedTokens(user?: UserRecord): boolean {
   return owner?.id === user.id;
 }
 
-/** Per-user OAuth tokens carry an expiry + refresh token (auth-site machine
- *  flow). Refresh through the auth site shortly before expiry; on any failure
+/** Per-user OAuth tokens carry an expiry (+ a refresh token for MAL). Refresh
+ *  MAL shortly before expiry (services/oauth.ts); on any failure
  *  fall back to the stored token (the API call itself will surface a real 401).
  *  Manually-pasted tokens have no expiry recorded and pass straight through. */
-async function freshUserToken(user: UserRecord, provider: authsite.Provider): Promise<string | null> {
+async function freshUserToken(user: UserRecord, provider: oauth.Provider | "kitsu"): Promise<string | null> {
   // A table rather than a ternary: with three providers the "else" branch
   // silently became wrong for the third.
   const [tok, refresh, expiresAt] =
     provider === "anilist" ? [user.anilistToken, user.anilistRefresh, user.anilistExpiresAt]
     : provider === "kitsu" ? [user.kitsuToken, user.kitsuRefresh, user.kitsuExpiresAt]
     : [user.malToken, user.malRefresh, user.malExpiresAt];
-  if (!tok || !refresh || !expiresAt) return tok ?? null;
+  // Only MAL refreshes; AniList tokens last a year, Kitsu ones are pasted.
+  if (!tok || !refresh || !expiresAt || provider !== "myanimelist") return tok ?? null;
   const exp = Date.parse(expiresAt);
   if (!Number.isFinite(exp) || Date.now() < exp - 5 * 60_000) return tok;
   try {
-    const t = await authsite.oauthRefresh(provider, refresh);
-    if (provider === "anilist") {
-      user.anilistToken = t.accessToken;
-      user.anilistRefresh = t.refreshToken ?? refresh;
-      user.anilistExpiresAt = t.expiresAt ?? undefined;
-    } else if (provider === "kitsu") {
-      user.kitsuToken = t.accessToken;
-      user.kitsuRefresh = t.refreshToken ?? refresh;
-      user.kitsuExpiresAt = t.expiresAt ?? undefined;
-    } else {
-      user.malToken = t.accessToken;
-      user.malRefresh = t.refreshToken ?? refresh;
-      user.malExpiresAt = t.expiresAt ?? undefined;
-    }
+    const t = await oauth.refresh(provider, refresh);
+    user.malToken = t.accessToken;
+    user.malRefresh = t.refreshToken ?? refresh;
+    user.malExpiresAt = t.expiresAt ?? undefined;
     await db.save();
     log.info(`refreshed ${provider} token for ${user.username}`);
     return t.accessToken;
@@ -571,11 +561,11 @@ export async function importAll(user?: UserRecord): Promise<{ anilist: number; m
 
 /** Every user with an AniList connection (for the auto-downloader's sync).
  *  Must mirror anilistTokenFor()'s resolution order — the owner linked through
- *  the auth site (or a server-wide env token) has NO u.anilistToken, and gating
+ *  a server-wide env token has NO u.anilistToken, and gating
  *  on that raw field silently excluded them from the sync, so their Watching
  *  list never auto-downloaded. The shared token is the owner's only. */
 export async function usersWithAniList(): Promise<UserRecord[]> {
-  const shared = Boolean(config.anilistToken) || Boolean(await authsite.getToken("anilist"));
+  const shared = Boolean(config.anilistToken);
   return db.users().filter((u) =>
     u.id !== "system" && (Boolean(u.anilistToken) || (shared && mayUseSharedTokens(u))));
 }

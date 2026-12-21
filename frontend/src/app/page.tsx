@@ -15,7 +15,8 @@
 // ---------------------------------------------------------------------------
 
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Play } from "lucide-react";
+import { Play, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -74,6 +75,44 @@ function BackHeading({ heading, onBack }: { heading: string; onBack: () => void 
   );
 }
 
+/**
+ * Shown on Discover while the account has neither AniList nor MyAnimeList
+ * linked. Browsing works without one (public AniList data); what's missing is
+ * list import, progress sync and auto-download. Dismissed per account.
+ * Hub twin: DiscoverScreen.kt TrackerNote.
+ */
+function TrackerNote() {
+  const { user } = useAuth();
+  const key = `renzo:tracker-note-dismissed:${user?.id ?? ""}`;
+  const [dismissed, setDismissed] = useState(true);
+  useEffect(() => {
+    try { setDismissed(localStorage.getItem(key) === "1"); } catch { setDismissed(false); }
+  }, [key]);
+  if (!user || user.anilistConnected || user.malConnected || dismissed) return null;
+  return (
+    <div className="mb-4 flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+      <p className="min-w-0 flex-1">
+        <b>No AniList or MyAnimeList account linked.</b> You can browse and watch, but your list won&apos;t
+        import, progress won&apos;t sync, and nothing on your Watching list auto-downloads.{" "}
+        <Link href="/account/?section=credentials" className="font-medium text-primary hover:underline">
+          Link an account ›
+        </Link>
+      </p>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        className="shrink-0 text-muted-foreground hover:text-foreground"
+        onClick={() => {
+          try { localStorage.setItem(key, "1"); } catch { /* still hide for now */ }
+          setDismissed(true);
+        }}
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
 function DiscoverView() {
   const { user } = useAuth();
   const { active, debouncedQuery, searchType, clearSearch } = useSearch();
@@ -109,6 +148,7 @@ function DiscoverView() {
   return (
     <section id="view-discover" className="view active">
       <ContentRibbon />
+      <TrackerNote />
 
       {active ? (
         <div id="searchWrap">
